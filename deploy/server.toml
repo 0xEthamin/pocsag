@@ -1,0 +1,15 @@
+[general]
+host = "::"
+port = 8080
+root = "/public"
+log-level = "warn"
+compression = true
+security-headers = false
+cache-control-headers = false
+
+[advanced]
+
+# The names of the built files change with their content, the page does not.
+[[advanced.headers]]
+source = "**"
+headers = { Cache-Control = "no-cache", X-Content-Type-Options = "nosniff" }

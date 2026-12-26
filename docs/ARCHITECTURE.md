@@ -1,0 +1,132 @@
+# Architecture
+
+## Overview
+
+A static web page computes everything in the browser. A command-line exporter
+runs the same Rust code to produce the data and figures of the report.
+
+| Crate | Role | Depends on | Rigour |
+|---|---|---|---|
+| `crates/physics` | Pure computation: units, mask, receiver, propagation, criteria, solver, grid | nothing | strict |
+| `crates/scenarios` | TOML scenario files: parsing and validation | `physics`, `serde`, `toml` | strict |
+| `crates/figures` | SVG figures and CSV tables, returned as text | `physics` | relaxed |
+| `crates/export` | Writes the output of `figures` to disk | all of the above | relaxed |
+| `crates/web` | User interface | all but `export`, `leptos` | relaxed |
+| `xtask` | Style gate | nothing | relaxed |
+
+A manifest names an internal dependency when the code uses it, because cargo
+warns about unused ones.
+
+Strict means 100 % line coverage and no surviving mutant.
+
+## Decisions
+
+### Rendering: client side (CSR)
+
+leptos runs in the browser and the server sends static files.
+
+- Server rendering with hydration, or islands: both need a Rust server, a
+  second build of the application and `cargo-leptos`. The page has no private
+  data, no database and no need for search indexing.
+- Cost of CSR: the page stays empty until the WebAssembly file loads.
+
+### Build: Trunk
+
+Trunk compiles the page and downloads the matching `wasm-bindgen`. Links are
+relative, so the page works at any path of a host.
+
+### Hosting: Docker
+
+`Dockerfile` builds the page and serves it with
+[static-web-server](https://static-web-server.net), without root, on port 8080.
+The final image holds one static binary and the page: no shell and no system
+package to patch. The reverse proxy of the host handles TLS. The same image
+runs on a laptop for an offline demonstration.
+
+The binary does not list its crates, so an image scanner cannot see their
+flaws. Scan the `Cargo.lock` of the static-web-server release instead.
+Rebuild with `docker build --pull` to get the latest 2.x release.
+
+### Plots: SVG written in Rust
+
+`figures` returns SVG text. The page inserts it and the exporter saves it, so
+the report shows the curves of the tool. A JavaScript library would need a
+second implementation for the report. `rsvg-convert -f pdf` converts the files
+for LaTeX.
+
+### Exclusion map: Leaflet over IGN backgrounds
+
+- `crates/web/assets/site-map.js` wraps Leaflet in a `<site-map>` element. The
+  Rust code sets its attributes and calls no JavaScript.
+- Two images of Metz (map and aerial view, about 14 km by 9 km) are part of the
+  page and need no network. IGN tiles cover them when the browser is online.
+- `physics` computes the limiting mechanism at each point. The page draws the
+  areas over the background. The exporter draws them over the same image.
+- `tools/basemap/fetch.py` downloads the images again. Changing their corners
+  requires the same change in `site-map.js`.
+- Leaflet 1.9.4 is copied in `crates/web/vendor/leaflet`, with its licence.
+
+### Exporter
+
+    cargo run -p export -- REPORT_DIR
+
+Tables go to `REPORT_DIR/data/tool` and figures to `REPORT_DIR/figures`. The
+oracle owns the files directly under `REPORT_DIR/data`, so the tool never
+overwrites the values that check it.
+
+## Rules of the computation core
+
+- Inputs and outputs follow `MODEL.md`. A result carries each term of the link
+  budget, not only the total.
+- Powers (dBm), gains and ratios (dB) have distinct types. Power sums go
+  through linear units in one function.
+- Attenuations are positive and subtracted. Frequencies are in Hz, distances
+  in metres, values in `f64`.
+- A result outside the validity domain of its model carries a flag. NaN and
+  infinity are errors.
+- The distance solver takes the function to invert as a parameter.
+
+## Tests
+
+| Test | Place |
+|---|---|
+| Case study, tolerance 0.1 dB and 1 m | `crates/physics/tests/case_study.rs`, to be written with the core |
+| Three scenarios against the oracle, same tolerance | `crates/scenarios/tests/reference.rs` |
+| Unit and property tests | next to the code |
+
+`reference.rs` runs `tools/oracle/case_study.py` in a temporary directory and
+reads its CSV tables. No copy of the values can go stale. The tests need
+`python3`.
+
+## Dependencies
+
+| Dependency | Use |
+|---|---|
+| `leptos` 0.8, feature `csr` | user interface |
+| `serde` 1, `toml` 1 | scenario files |
+| Leaflet 1.9.4 (JavaScript, vendored) | map |
+
+`Cargo.lock` fixes the exact versions. `web-sys` (file loading) and `proptest`
+(property tests) join when the code needs them.
+
+`deny.toml` ignores RUSTSEC-2024-0436: `paste`, used by leptos at build time,
+is unmaintained and has no known flaw.
+
+## Gates
+
+```sh
+cargo xtask style
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy -p web --target wasm32-unknown-unknown --locked -- -D warnings
+cargo test --workspace --locked
+cargo llvm-cov -p physics -p scenarios --locked --fail-under-lines 100
+cargo deny check
+(cd crates/web && trunk build --release --locked)
+cargo mutants                  # local only, before closing a core change
+```
+
+Cargo also prints warnings about manifests, which `-D warnings` does not turn
+into errors. They count as defects.
+
+CI runs every gate but `cargo mutants`. It builds the page through the Docker
+image and checks that the image serves it.

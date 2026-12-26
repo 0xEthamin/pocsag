@@ -1,0 +1,6 @@
+[build]
+# Relative links: the page works at any path of the host.
+public_url = "./"
+
+[serve]
+port = 8080

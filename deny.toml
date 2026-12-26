@@ -1,0 +1,24 @@
+[graph]
+targets = ["x86_64-unknown-linux-gnu", "wasm32-unknown-unknown"]
+
+[advisories]
+yanked = "deny"
+ignore = [
+    { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained, with no known flaw. leptos uses it at build time." },
+]
+
+[licenses]
+# The crates of this repository are not published.
+private = { ignore = true }
+unused-allowed-license = "allow"
+allow = ["Apache-2.0", "BSL-1.0", "CC0-1.0", "MIT", "Unicode-3.0", "Unlicense", "Zlib"]
+
+[bans]
+# leptos brings two versions of a few crates. `cargo tree -d` lists them.
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

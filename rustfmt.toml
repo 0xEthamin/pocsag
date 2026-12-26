@@ -1,0 +1,3 @@
+# rustfmt cannot produce the Allman style of this repository.
+# This stops editors from reformatting it. `cargo xtask style` is the gate.
+disable_all_formatting = true

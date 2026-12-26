@@ -1,0 +1,11 @@
+[package]
+name = "export"
+description = "Command-line exporter of the report data and figures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

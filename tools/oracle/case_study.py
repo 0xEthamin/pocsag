@@ -1,0 +1,279 @@
+"""Independent oracle: course case study (slides 11-13), then three scenarios.
+
+Usage: python3 -I case_study.py [OUTPUT_DIR]
+
+Prints the results. With OUTPUT_DIR (an existing directory outside this
+repository), also writes them there as CSV files. Values and sources:
+docs/ASSUMPTIONS.md.
+"""
+import csv
+import math
+import pathlib
+import sys
+
+C0 = 299_792_458.0
+F_POCSAG = 173.925e6
+D0 = 100.0
+GAMMA = 4.0
+D_TX_TX = 4200.0
+
+lam = C0 / F_POCSAG
+ref = 20 * math.log10(lam / (4 * math.pi * D0))
+eirp_pocsag = 10 * math.log10(20e3) + 2.15
+eirp_dab_in_band = 69.15 - 72.5 + 10 * math.log10(25 / 4)
+
+
+def rx(eirp, d):
+    return eirp + ref + 10 * GAMMA * math.log10(D0 / d)
+
+
+def bisect(f, lo, hi, tol=1e-6):
+    flo = f(lo)
+    while hi - lo > tol:
+        mid = 0.5 * (lo + hi)
+        if (f(mid) > 0) == (flo > 0):
+            lo, flo = mid, f(mid)
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+print(f"lambda              {lam:.4f} m")
+print(f"20log(l/4pi d0)     {ref:.2f} dB")
+print(f"EIRP POCSAG         {eirp_pocsag:.2f} dBm")
+print(f"EIRP DAB in 25 kHz  {eirp_dab_in_band:.2f} dBm")
+print(f"I(100 m)            {rx(eirp_dab_in_band, 100):.2f} dBm")
+print(f"C(100 m)            {rx(eirp_pocsag, D_TX_TX - 100):.2f} dBm")
+x0 = bisect(lambda x: rx(eirp_pocsag, D_TX_TX - x) - rx(eirp_dab_in_band, x), 100, 4100)
+print(f"C/I = 0 dB at x     {x0:.1f} m")
+xs = bisect(lambda x: rx(eirp_dab_in_band, x) + 111, 100, 20000)
+print(f"I = -111 dBm at x   {xs:.0f} m")
+print(f"P_dab total @ 1 km  {rx(69.15, 1000):.2f} dBm")
+
+# --- Values sourced from the ETSI standards (see docs/ASSUMPTIONS.md) ---
+print("--- standards ---")
+x8 = bisect(lambda x: rx(eirp_pocsag, D_TX_TX - x) - rx(eirp_dab_in_band, x) - 8, 100, 4100)
+print(f"C/I = 8 dB at x     {x8:.0f} m  (EN 300 224-1 8.2.4.3, EN 300 113 table 11)")
+# EN 300 224-1 8.2.12: blocking 70 dB above a wanted signal of +6 dBuV emf.
+# 6 dBuV emf = 0 dBuV across 50 ohm = -107 dBm.
+p_blk_224 = -107 + 70
+x_blk_224 = bisect(lambda x: rx(69.15, x) - p_blk_224, 10, 20000)
+print(f"blocking 224-1      {p_blk_224} dBm -> radius {x_blk_224:.0f} m")
+p_blk_113 = -23
+x_blk_113 = bisect(lambda x: rx(69.15, x) - p_blk_113, 10, 20000)
+print(f"blocking 113        {p_blk_113} dBm -> radius {x_blk_113:.0f} m")
+
+
+def interp(f, pts):
+    for (f0, a0), (f1, a1) in zip(pts, pts[1:]):
+        if f0 <= f <= f1:
+            return a0 + (a1 - a0) * (f - f0) / (f1 - f0)
+    raise ValueError(f)
+
+
+df = 174.928 - 173.925
+for name, pts in [("case1", [(0.77, -26), (0.97, -71), (1.75, -106), (3.0, -106)]),
+                  ("case3", [(0.77, -26), (0.97, -71), (2.2, -126), (3.0, -126)]),
+                  ("case4", [(0.77, -26), (0.97, -78), (2.2, -126), (3.0, -126)])]:
+    print(f"mask {name} at {df:.3f} MHz  {interp(df, pts):.2f} dBc/4kHz")
+
+# ===========================================================================
+# Three scenarios: reference, DAB+ power, receiver profile.
+# Values and sources: docs/ASSUMPTIONS.md.
+# ===========================================================================
+REPO = pathlib.Path(__file__).resolve().parents[2]
+
+
+def output_dir(args):
+    """Output directory from the command line, or None to print only."""
+    if not args:
+        return None
+    if len(args) > 1:
+        sys.exit("usage: case_study.py [OUTPUT_DIR]")
+    out = pathlib.Path(args[0]).resolve()
+    if out == REPO or REPO in out.parents:
+        sys.exit(f"refused: {out} is inside the repository")
+    if not out.is_dir():
+        sys.exit(f"not a directory: {out}")
+    return out
+
+
+OUT = output_dir(sys.argv[1:])
+
+# Sourced values
+MASK_CASE1_DBC = [(0.77, -26), (0.97, -71), (1.75, -106), (3.0, -106)]   # EN 302 077 table 2, medium
+MASK_CASE1_HIGH = [(0.77, 34), (0.97, -11), (1.75, -46), (3.0, -46)]     # idem, high power, dBm
+MASK_CASE4_DBC = [(0.77, -26), (0.97, -78), (2.2, -126), (3.0, -126)]    # table 5, medium
+PR = 8.0            # EN 300 224-1 8.2.4.3, worst allowed co-channel ratio
+ACS = 70.0          # EN 300 224-1 table 9, 25 kHz, normal conditions
+W_TEST = -107.0     # wanted level of the degradation tests, both standards
+BLK_224 = W_TEST + 70.0   # EN 300 224-1 8.2.12.3
+BLK_113 = -23.0           # EN 300 113 8.9.3
+SENS = -111.0       # case study slide 6
+BW_TERM = 10 * math.log10(25 / 4)
+
+# Assumptions
+G_NET = 9.15        # dBi, antenna gain minus feeder loss
+S_REF = ACS + PR    # selectivity, flat over the DAB+ block
+
+
+def db_sum(*levels):
+    return 10 * math.log10(sum(10 ** (v / 10) for v in levels))
+
+
+def loss(d, gamma=GAMMA):
+    return -ref + 10 * gamma * math.log10(d / D0)
+
+
+def oob_eirp(p_cond, relative=MASK_CASE1_DBC):
+    """Unwanted EIRP in 25 kHz. Relative mask up to 1 kW, absolute above."""
+    if not 10 * math.log10(25e3) < p_cond <= 10 * math.log10(4e6) + 1e-9:
+        raise ValueError("conducted power outside the studied classes")
+    if p_cond <= 60.0:
+        level = p_cond + interp(df, relative)
+    elif relative is MASK_CASE1_DBC:
+        level = interp(df, MASK_CASE1_HIGH)
+    else:
+        raise ValueError("high power column only coded for case 1")
+    return level + BW_TERM + G_NET
+
+
+def ci_radii(eirp_i, ratio, gamma=GAMMA):
+    """Near side (towards the POCSAG site) and far side radii of C/I = ratio.
+
+    The contour is a circle (Apollonius). Closed form checked by bisection.
+    """
+    r = 10 ** ((ratio + eirp_i - eirp_pocsag) / (10 * gamma))
+    assert r < 1
+    near, far = D_TX_TX * r / (1 + r), D_TX_TX * r / (1 - r)
+
+    def margin(x, d_c):
+        return (eirp_pocsag - loss(d_c, gamma)) - (eirp_i - loss(x, gamma)) - ratio
+    assert abs(bisect(lambda x: margin(x, D_TX_TX - x), 1, D_TX_TX - 1) - near) < 0.01
+    assert abs(bisect(lambda x: margin(x, D_TX_TX + x), 1, 1e6) - far) < 0.01
+    return near, far
+
+
+def level_radius(eirp, level, gamma=GAMMA):
+    """Distance where a received level is reached."""
+    return D0 * 10 ** ((eirp + ref - level) / (10 * gamma))
+
+
+def run(name, p_cond, blk, s=S_REF, gamma=GAMMA, relative=MASK_CASE1_DBC, a=0.0, ratio=PR):
+    eirp = p_cond + G_NET - a
+    oob = oob_eirp(p_cond, relative) - a
+    sel = eirp - s
+    tot = db_sum(oob, sel)
+    near, far = ci_radii(tot, ratio, gamma)
+    oob_near, oob_far = ci_radii(oob, ratio, gamma)
+    r_blk = level_radius(eirp, blk, gamma)
+    edge = level_radius(tot, W_TEST - ratio, gamma)
+
+    def wanted(d_c):
+        return eirp_pocsag - loss(d_c, gamma)
+    in_band = "unwanted emissions" if oob > sel else "selectivity"
+    c_far = wanted(D_TX_TX + max(far, r_blk))
+    return {
+        "case": name, "p_cond_dbm": p_cond, "eirp_dbm": eirp, "blk_dbm": blk,
+        "s_db": s, "gamma": gamma, "ratio_db": ratio,
+        "oob_eirp_dbm": oob, "sel_eirp_dbm": sel, "tot_eirp_dbm": tot,
+        "oob_minus_sel_db": oob - sel, "acir_db": eirp - tot,
+        "i_oob_1km_dbm": oob - loss(1000, gamma), "i_sel_1km_dbm": sel - loss(1000, gamma),
+        "p_dab_1km_dbm": eirp - loss(1000, gamma),
+        "oob_near_m": oob_near, "oob_far_m": oob_far,
+        "ci_near_m": near, "ci_far_m": far, "blk_m": r_blk,
+        # same criterion with the wanted signal at the test level, -107 dBm
+        "edge_ci_m": edge,
+        # wanted level above which the absolute blocking threshold trips first
+        "c_cross_dbm": blk - (eirp - tot) + ratio,
+        "limit_near": "blocking" if r_blk > near else in_band,
+        "limit_far": "blocking" if r_blk > far else in_band,
+        "limit_edge_c": "blocking" if r_blk > edge else in_band,
+        # wanted level in the reference geometry, without interference
+        "c_near_dbm": wanted(D_TX_TX - near), "c_far_dbm": wanted(D_TX_TX + far),
+        "c_at_tower_dbm": wanted(D_TX_TX),
+        "c_min_within_edge_dbm": wanted(D_TX_TX + edge),
+        "coverage": "yes" if c_far >= SENS else "wanted signal below sensitivity",
+    }
+
+
+def dump(fname, rows, digits=2):
+    if OUT is None:
+        return
+    with open(OUT / fname, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        w.writeheader()
+        for row in rows:
+            w.writerow({k: f"{v:.{digits}f}" if isinstance(v, float) else v for k, v in row.items()})
+
+
+P250, P1K, P4K = (10 * math.log10(w * 1e3) for w in (250, 1000, 4000))
+scenarios = [
+    run("S1 reference", P1K, BLK_224),
+    run("S2 250 W", P250, BLK_224),
+    run("S2 1 kW", P1K, BLK_224),
+    run("S2 4 kW", P4K, BLK_224),
+    run("S3 EN 300 224-1", P1K, BLK_224),
+    run("S3 EN 300 113 blocking", P1K, BLK_113),
+]
+sensitivity = [
+    run("reference", P1K, BLK_224),
+    run("S = 70 dB (ratio counted twice)", P1K, BLK_224, s=70.0),
+    run("S = 68 dB (extreme conditions)", P1K, BLK_224, s=60.0 + PR),
+    run("EN 300 113 blocking, S = 92 dB", P1K, BLK_113, s=BLK_113 - W_TEST + PR),
+    run("gamma 3.7", P1K, BLK_224, gamma=3.7),
+    run("gamma 6.5", P1K, BLK_224, gamma=6.5),
+    run("mask case 4", P1K, BLK_224, relative=MASK_CASE4_DBC),
+    run("pattern -1.8 dB (azimuth 100)", P1K, BLK_224, a=1.8),
+    run("blocking derated 13 dB (OFDM peaks)", P1K, BLK_224 - 13.0),
+]
+
+# Case study lock (slides 11 and 13): 0.1 dB and 1 m
+for got, want, tol in [(ref, -57.26, 0.1), (eirp_dab_in_band, 4.61, 0.1),
+                       (rx(eirp_dab_in_band, 100), -52.6, 0.1),
+                       (rx(eirp_pocsag, 4100), -76.6, 0.1), (x0, 371, 1), (xs, 2876.4, 1)]:
+    assert abs(got - want) <= tol, (got, want)
+assert abs(oob_eirp(P1K) - 4.61) < 0.1
+assert abs(ci_radii(oob_eirp(P1K), 0)[0] - 371) < 1
+# Both mask columns agree at the 1 kW class boundary
+assert abs(60 + interp(df, MASK_CASE1_DBC) - interp(df, MASK_CASE1_HIGH)) < 1e-9
+# Mask integrated over the 25 kHz channel against the centre value
+n = 10000
+steps = [df - 0.0125 + 0.025 * (i + 0.5) / n for i in range(n)]
+integ = 10 * math.log10(sum(10 ** (interp(f, MASK_CASE1_DBC) / 10) for f in steps) / n) + BW_TERM
+centre = interp(df, MASK_CASE1_DBC) + BW_TERM
+
+reference = [{"quantity": q, "value": v, "unit": u} for q, v, u in [
+    ("wavelength at 173.925 MHz", lam, "m"),
+    ("loss at 100 m", -ref, "dB"), ("slide 11 in-band EIRP recomputed", eirp_dab_in_band, "dBm"),
+    ("in-band EIRP, unrounded mask", oob_eirp(P1K), "dBm"),
+    ("ACLR in 25 kHz, centre value", -centre, "dB"), ("ACLR in 25 kHz, integrated", -integ, "dB"),
+    ("I at 100 m", rx(eirp_dab_in_band, 100), "dBm"), ("C at x = 100 m", rx(eirp_pocsag, 4100), "dBm"),
+    ("C/I = 0 dB near side", x0, "m"), ("C/I = 0 dB far side", ci_radii(eirp_dab_in_band, 0)[1], "m"),
+    ("I = -111 dBm", xs, "m"),
+    ("free space loss at 1 km", loss(1000, 2), "dB"), ("log-distance loss at 1 km", loss(1000), "dB"),
+    ("block edge offsets from POCSAG, low", 174.160 - 173.925, "MHz"),
+    ("block edge offsets from POCSAG, high", 175.696 - 173.925, "MHz"),
+    ("mask case 4 at offset", interp(df, MASK_CASE4_DBC), "dBc"),
+    ("DAB+ ERP", 69.15 - 2.15, "dBm"), ("thermal noise in 25 kHz, NF 0", -174 + 10 * math.log10(25e3), "dBm"),
+]]
+curve = []
+for i in range(161):
+    x = 100 * 10 ** (i / 100)
+    if x > 4100:
+        break
+    s1 = scenarios[0]
+    c = eirp_pocsag - loss(D_TX_TX - x)
+    curve.append({"x_m": x, "c_dbm": c, "i_oob_dbm": s1["oob_eirp_dbm"] - loss(x),
+                  "i_sel_dbm": s1["sel_eirp_dbm"] - loss(x), "p_dab_dbm": s1["eirp_dbm"] - loss(x),
+                  "ci_db": c - (s1["tot_eirp_dbm"] - loss(x))})
+
+dump("reference.csv", reference, digits=4)
+dump("scenarios.csv", scenarios)
+dump("sensitivity.csv", sensitivity)
+dump("s1_curves.csv", curve)
+print("--- scenarios ---")
+for row in scenarios + sensitivity:
+    print(f"{row['case']:<36} oob {row['oob_eirp_dbm']:6.2f}  oob-sel {row['oob_minus_sel_db']:5.2f}  "
+          f"C/I {row['ci_near_m']:5.0f}/{row['ci_far_m']:5.0f} m  blk {row['blk_m']:5.0f} m  "
+          f"edge {row['edge_ci_m']:5.0f} m  Cx {row['c_cross_dbm']:6.1f}  {row['limit_near']} | {row['limit_far']} | {row['limit_edge_c']} | {row['coverage']}")

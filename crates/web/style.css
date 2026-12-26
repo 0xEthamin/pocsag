@@ -1,0 +1,35 @@
+body
+{
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  color: #1a1a1a;
+  background: #f6f7f9;
+}
+
+header
+{
+  padding: 1rem 1.5rem;
+}
+
+h1
+{
+  margin: 0;
+  font-size: 1.4rem;
+}
+
+header p
+{
+  margin: 0.25rem 0 0;
+}
+
+main
+{
+  padding: 0 1.5rem 1.5rem;
+}
+
+site-map
+{
+  display: block;
+  height: 75vh;
+  min-height: 20rem;
+}
