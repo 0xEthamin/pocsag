@@ -8,10 +8,16 @@ use physics::{PhysicsError, Position};
 use crate::entry::Entry;
 use crate::error::FigureError;
 use crate::notes::{self, Rule, mechanism, number};
-use crate::svg::{AQUA, Anchor, BLUE, Figure, INK, Item, Key, MUTED, ORANGE, WIDTH};
+use crate::svg::{AQUA, Anchor, BLUE, Figure, INK, Item, Key, MUTED, ON_SCREEN, ORANGE, WIDTH};
 
-/// Side of a cell, in metres.
+/// Side of a cell on the image, in metres.
 const CELL: f64 = 25.0;
+
+/// Distance from the centre of the largest square to its sides, in metres.
+const LARGEST: f64 = 160e3;
+
+/// Same for each square, from the smallest.
+const REACHES: [f64; 5] = [10e3, 20e3, 40e3, 80e3, LARGEST];
 
 /// Margin of the drawing in the figure.
 const MARGIN: f64 = 20.0;
@@ -66,6 +72,36 @@ pub(crate) struct Areas
     pub(crate) interference_fails: f64,
 }
 
+/// Part of the excluded area, by criterion that fails.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Zone
+{
+    /// The blocking criterion alone.
+    Blocking,
+    /// The criterion on the interference alone.
+    Interference,
+    /// Both criteria.
+    Both,
+}
+
+impl Zone
+{
+    /// Every zone.
+    const ALL: [Self; 3] = [Self::Blocking, Self::Interference, Self::Both];
+
+    /// Tells whether a cell belongs to the zone.
+    fn holds(self, cell: &Assessment) -> bool
+    {
+        let fails = (cell.blocking_fails(), cell.interference_fails());
+        fails == match self
+        {
+            Self::Blocking => (true, false),
+            Self::Interference => (false, true),
+            Self::Both => (true, true),
+        }
+    }
+}
+
 /// Exclusion area of a study on an image.
 pub struct ExclusionMap<'a>
 {
@@ -74,6 +110,8 @@ pub struct ExclusionMap<'a>
     image: Basemap<'a>,
     frame: LocalFrame,
     pocsag: Position,
+    /// Side of a cell, in metres.
+    cell: f64,
     grid: Grid,
 }
 
@@ -112,22 +150,118 @@ impl<'a> ExclusionMap<'a>
             }
         }
         let frame = LocalFrame::new(dab);
+        let pocsag = frame.position(pocsag)?;
+        Ok(Self::on(entry, case, frame, pocsag, image, CELL)?)
+    }
+
+    /// Evaluates a study over an image with cells of `cell` metres.
+    fn on
+    (
+        entry: &'a Entry,
+        case: Case,
+        frame: LocalFrame,
+        pocsag: Position,
+        image: Basemap<'a>,
+        cell: f64,
+    ) -> Result<Self, PhysicsError>
+    {
+        let [south, west, north, east] = image.bounds;
         let corner = frame.position(Geographic::new(south, west)?)?;
         let opposite = frame.position(Geographic::new(north, east)?)?;
         let count = |length: f64| (1..=u16::MAX)
-            .take_while(|count| f64::from(*count) * CELL <= length)
+            .take_while(|count| f64::from(*count) * cell <= length)
             .last()
             .unwrap_or(0);
         let layout = Layout
         {
-            south_west: Position::new(corner.east() + CELL / 2.0, corner.north() + CELL / 2.0)?,
-            step: Metres::new(CELL)?,
+            south_west: Position::new(corner.east() + cell / 2.0, corner.north() + cell / 2.0)?,
+            step: Metres::new(cell)?,
             columns: count(opposite.east() - corner.east()),
             rows: count(opposite.north() - corner.north()),
         };
-        let pocsag = frame.position(pocsag)?;
         let grid = Grid::new(&entry.model, pocsag, layout, case)?;
-        Ok(Self { entry, case, image, frame, pocsag, grid })
+        Ok(Self { entry, case, image, frame, pocsag, cell, grid })
+    }
+
+    /// Evaluates the study on a square around the DAB+ transmitter, with `cells`
+    /// cells from the centre to a side at `reach` metres.
+    fn around(&self, reach: f64, cells: f64) -> Result<Self, PhysicsError>
+    {
+        let corner = self.frame.point(Position::new(-reach, -reach)?)?;
+        let opposite = self.frame.point(Position::new(reach, reach)?)?;
+        let bounds =
+            [corner.latitude(), corner.longitude(), opposite.latitude(), opposite.longitude()];
+        let [south, west, north, east] = bounds;
+        let ratio = (mercator(north) - mercator(south)) / (east - west).to_radians();
+        let image = Basemap { href: "", height: self.image.width * ratio, bounds, ..self.image };
+        Self::on(self.entry, self.case, self.frame, self.pocsag, image, reach / cells)
+    }
+
+    /// Returns the map, on a larger square if the image cuts the excluded area.
+    ///
+    /// The square has no image and larger cells, 1 % of the distance to its side
+    /// or less. The largest square, 320 km wide, can still cut the area.
+    ///
+    /// # Errors
+    ///
+    /// None in practice: the squares lie inside the ranges of the model.
+    pub fn widened(self) -> Result<Self, PhysicsError>
+    {
+        if !self.is_cut()
+        {
+            return Ok(self);
+        }
+        for reach in REACHES
+        {
+            // The coarse square costs little and rejects most of the sizes.
+            if self.around(reach, 20.0)?.is_cut()
+            {
+                continue;
+            }
+            let map = self.around(reach, 200.0)?;
+            if !map.is_cut()
+            {
+                return Ok(map);
+            }
+        }
+        self.around(LARGEST, 200.0)
+    }
+
+    /// Returns the south, west, north and east limits of the map, in degrees.
+    #[must_use]
+    pub fn bounds(&self) -> [f64; 4]
+    {
+        self.image.bounds
+    }
+
+    /// Returns the south, west, north and east limits of the excluded area, in
+    /// degrees, or `None` without excluded cell.
+    ///
+    /// # Errors
+    ///
+    /// None in practice: the cells lie inside the map.
+    pub fn extent(&self) -> Result<Option<[f64; 4]>, PhysicsError>
+    {
+        let half = self.cell / 2.0;
+        let mut extent: Option<[f64; 4]> = None;
+        for (row, cells) in self.rows()
+        {
+            let excluded = |cell: &Assessment| cell.exclusion().is_some();
+            let ends = [cells.iter().position(excluded), cells.iter().rposition(excluded)];
+            for column in ends.into_iter().flatten().filter_map(|column| u16::try_from(column).ok())
+            {
+                let centre = self.grid.layout().position(column, row)?;
+                let (east, north) = (centre.east(), centre.north());
+                let low = self.frame.point(Position::new(east - half, north - half)?)?;
+                let high = self.frame.point(Position::new(east + half, north + half)?)?;
+                let cell = [low.latitude(), low.longitude(), high.latitude(), high.longitude()];
+                let [south, west, north, east] = extent.unwrap_or(cell);
+                extent = Some([
+                    south.min(cell[0]), west.min(cell[1]), north.max(cell[2]), east.max(cell[3]),
+                ]);
+            }
+        }
+        Ok(extent)
     }
 
     /// Returns the name of the study.
@@ -171,7 +305,7 @@ impl<'a> ExclusionMap<'a>
     /// Adds up the cells by criterion and by mechanism.
     pub(crate) fn areas(&self) -> Areas
     {
-        let cell_area = CELL * CELL / 1e6;
+        let cell_area = self.cell * self.cell / 1e6;
         let mut areas = Areas::default();
         for cell in self.grid.cells()
         {
@@ -251,7 +385,7 @@ impl<'a> ExclusionMap<'a>
                     {
                         let corner = layout.position(first, row)?;
                         let end = layout.position(column, row)?;
-                        let half = CELL / 2.0;
+                        let half = self.cell / 2.0;
                         let (x0, y0) =
                             view.place(self.pixel(corner.east() - half, corner.north() + half)?);
                         let (x1, y1) =
@@ -300,8 +434,8 @@ impl<'a> ExclusionMap<'a>
                         continue;
                     }
                     let share = from.2 / (from.2 - to.2);
-                    let east = origin.east() + CELL * (from.0 + share * (to.0 - from.0));
-                    let north = origin.north() + CELL * (from.1 + share * (to.1 - from.1));
+                    let east = origin.east() + self.cell * (from.0 + share * (to.0 - from.0));
+                    let north = origin.north() + self.cell * (from.1 + share * (to.1 - from.1));
                     let (x, y) = view.place(self.pixel(east, north)?);
                     data.push_str(&format!("{command}{x:.1} {y:.1}"));
                     command = if command == 'M' { 'L' } else { 'M' };
@@ -382,6 +516,68 @@ impl<'a> ExclusionMap<'a>
             ("Validity", &self.validity()),
         ]);
         Ok(figure.finish())
+    }
+
+    /// Returns the excluded area in square kilometres, or `None` if the image
+    /// cuts it.
+    #[must_use]
+    pub fn excluded_area(&self) -> Option<f64>
+    {
+        (!self.is_cut()).then(|| self.areas().excluded)
+    }
+
+    /// Returns the zones that hold at least one cell.
+    #[must_use]
+    pub fn zones(&self) -> Vec<Zone>
+    {
+        let present = |zone: &Zone| self.grid.cells().iter().any(|cell| zone.holds(cell));
+        Zone::ALL.into_iter().filter(present).collect()
+    }
+
+    /// Draws the zones and the limits of the criteria alone, in the colours of
+    /// the page, as an SVG that covers the map and states its corners.
+    ///
+    /// # Errors
+    ///
+    /// None in practice: the cells lie inside the image.
+    pub fn overlay(&self) -> Result<String, PhysicsError>
+    {
+        let (width, height) = (self.image.width, self.image.height);
+        // This origin cancels the margin of a figure: a place is a pixel.
+        let view = View { x0: MARGIN, y0: 0.0, width, height, scale: 1.0, top: 0.0 };
+        let [south, west, north, east] = self.image.bounds;
+        let mut text = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {width} {height}\" \
+             data-bounds=\"[[{south},{west}],[{north},{east}]]\">",
+        );
+        let (blocking, interference) = ON_SCREEN;
+        for zone in Zone::ALL
+        {
+            let data = self.cells(&view, |cell| zone.holds(cell))?;
+            let (colour, opacity) = match zone
+            {
+                Zone::Blocking => (blocking, 0.4),
+                Zone::Interference => (interference, 0.2),
+                Zone::Both => (interference, 0.5),
+            };
+            text.push_str(&format!(
+                "<path d=\"{data}\" fill=\"{colour}\" fill-opacity=\"{opacity}\"/>",
+            ));
+        }
+        let limits =
+        [
+            (self.contour(&view, |cell| cell.blocking_margin.value())?, blocking),
+            (self.contour(&view, |cell| cell.interference_margin.value())?, interference),
+        ];
+        for (data, colour) in limits
+        {
+            text.push_str(&format!(
+                "<path d=\"{data}\" fill=\"none\" stroke=\"{colour}\" stroke-width=\"2.5\" \
+                 stroke-linecap=\"round\" vector-effect=\"non-scaling-stroke\"/>",
+            ));
+        }
+        text.push_str("</svg>");
+        Ok(text)
     }
 
     /// States the area and its limiting mechanisms.
@@ -476,7 +672,10 @@ impl<'a> ExclusionMap<'a>
                 number(entry.study.separation.value() / 1e3, 2),
                 number(entry.study.dab.vertical_attenuation.value(), 1),
             ),
-            format!("Cells of {CELL} m. The colour gives the criterion with the lowest margin."),
+            format!(
+                "Cells of {} m. The colour gives the criterion with the lowest margin.",
+                self.cell,
+            ),
         ];
         lines.extend(notes::noise(entry));
         let imposed = self.case == Case::Edge && entry.study.criterion.noise.is_none();
@@ -515,9 +714,10 @@ impl<'a> ExclusionMap<'a>
     fn validity(&self) -> Vec<String>
     {
         let excluded = || self.grid.cells().iter().filter(|cell| cell.exclusion().is_some());
+        let cell_area = self.cell * self.cell / 1e6;
         let share = |flag: fn(&Assessment) -> bool|
         {
-            excluded().filter(|cell| flag(cell)).fold(0.0, |area, _| area + CELL * CELL / 1e6)
+            excluded().filter(|cell| flag(cell)).fold(0.0, |area, _| area + cell_area)
         };
         let mut lines = vec![notes::study_validity(self.entry)];
         if !self.is_cut()
@@ -607,6 +807,32 @@ mod tests
     }
 
     #[test]
+    fn the_overlay_draws_the_cells_at_their_pixels()
+    {
+        with_map(Case::Geometry, |map|
+        {
+            let text = map.overlay().unwrap();
+            assert!(text.starts_with("<svg ") && text.contains("viewBox=\"0 0 4096 2800\""));
+            assert_eq!(map.zones(), [Zone::Blocking, Zone::Both]);
+            assert_eq!(map.excluded_area(), Some(map.areas().excluded));
+            let row = map.rows().find(|(_, cells)| cells.iter().any(|c| c.exclusion().is_some()));
+            let (row, cells) = row.unwrap();
+            let column = cells.iter().position(|cell| cell.exclusion().is_some()).unwrap();
+            let layout = map.grid.layout();
+            let corner = layout.position(u16::try_from(column).unwrap(), row).unwrap();
+            let half = CELL / 2.0;
+            let (x, y) = map.pixel(corner.east() - half, corner.north() + half).unwrap();
+            assert!(text.contains(&format!("M{x:.1} {y:.1}H")));
+        });
+    }
+
+    #[test]
+    fn at_the_edge_of_coverage_the_interference_reaches_past_blocking()
+    {
+        with_map(Case::Edge, |map| assert_eq!(map.zones(), [Zone::Interference, Zone::Both]));
+    }
+
+    #[test]
     fn rejects_a_site_outside_the_image()
     {
         let entry = Entry::new("a", "b", "c", defaults::reference().unwrap()).unwrap();
@@ -619,6 +845,94 @@ mod tests
         let error = |site| Err(FigureError::SiteOutsideImage(site));
         assert_eq!(build(outside, pocsag), error("DAB+ transmitter"));
         assert_eq!(build(dab, outside), error("POCSAG transmitter"));
+    }
+
+    /// Study in free space without antenna pattern, where the DAB+ power alone
+    /// sets a circle.
+    fn circle(blocking: f64) -> Entry
+    {
+        let mut study = defaults::reference().unwrap();
+        study.propagation = study.propagation.free_space();
+        study.dab.pattern =
+            physics::HorizontalPattern::new([physics::Db::new(0.0).unwrap(); 36]).unwrap();
+        study.receiver.blocking.level = physics::Dbm::new(blocking).unwrap();
+        // The wanted signal hides the interference.
+        study.pocsag.power = physics::Dbm::new(200.0).unwrap();
+        Entry::new("a", "b", "c", study).unwrap()
+    }
+
+    fn widened(entry: &Entry, check: impl Fn(ExclusionMap))
+    {
+        let (dab, pocsag) = (defaults::dab_site().unwrap(), defaults::pocsag_site().unwrap());
+        let map = ExclusionMap::new(entry, Case::Geometry, dab, pocsag, METZ).unwrap();
+        assert!(map.is_cut() && map.excluded_area().is_none());
+        check(map.widened().unwrap());
+    }
+
+    #[test]
+    fn an_area_larger_than_the_image_keeps_its_shape()
+    {
+        for blocking in [-30.0, -35.0, -40.0, -45.0]
+        {
+            let entry = circle(blocking);
+            let physics::Contour::At(radius) = entry.model.protection().blocking.contour else
+            {
+                panic!("no limit")
+            };
+            let radius = radius.value();
+            widened(&entry, |map|
+            {
+                let expected = std::f64::consts::PI * radius * radius / 1e6;
+                let area = map.excluded_area().unwrap();
+                assert!((area / expected - 1.0).abs() < 0.005, "{area} for {expected}");
+                let [south, west, north, east] = map.extent().unwrap().unwrap();
+                let low = map.frame.position(Geographic::new(south, west).unwrap()).unwrap();
+                let high = map.frame.position(Geographic::new(north, east).unwrap()).unwrap();
+                for side in [-low.east(), -low.north(), high.east(), high.north()]
+                {
+                    assert!((side - radius).abs() <= map.cell, "{side} for {radius}");
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn a_square_has_the_proportions_of_its_drawing()
+    {
+        widened(&circle(-35.0), |map|
+        {
+            let [south, west, north, east] = map.bounds();
+            for (latitude, longitude, x, y) in
+            [
+                (north, west, 0.0, 0.0),
+                (south, east, map.image.width, map.image.height),
+            ]
+            {
+                let point = Geographic::new(latitude, longitude).unwrap();
+                let position = map.frame.position(point).unwrap();
+                let got = map.pixel(position.east(), position.north()).unwrap();
+                assert!((got.0 - x).abs() < 1e-6 && (got.1 - y).abs() < 1e-6, "{got:?}");
+            }
+            assert!((map.image.height / map.image.width - 1.0).abs() < 0.01);
+            assert!(map.overlay().unwrap().contains(&format!("data-bounds=\"[[{south},{west}]")));
+        });
+    }
+
+    #[test]
+    fn an_area_without_limit_stays_cut()
+    {
+        widened(&circle(-90.0), |map| assert!(map.is_cut() && map.excluded_area().is_none()));
+    }
+
+    #[test]
+    fn an_area_inside_the_image_keeps_its_map()
+    {
+        let entry = Entry::new("a", "b", "c", defaults::reference().unwrap()).unwrap();
+        let (dab, pocsag) = (defaults::dab_site().unwrap(), defaults::pocsag_site().unwrap());
+        let map = ExclusionMap::new(&entry, Case::Edge, dab, pocsag, METZ).unwrap();
+        let drawing = map.overlay().unwrap();
+        let map = map.widened().unwrap();
+        assert_eq!((map.bounds(), map.overlay().unwrap()), (METZ.bounds, drawing));
     }
 
     #[test]

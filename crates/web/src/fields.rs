@@ -1,55 +1,47 @@
-//! Input fields. A field changes the study when its text can be read, and marks
-//! itself unread otherwise.
+//! Input fields. A field changes the scenario when its text can be read, and
+//! marks itself unread otherwise.
 
 use leptos::prelude::*;
-use scenarios::input::{Pair, StudyInput};
+use scenarios::input::StudyInput;
 
-use crate::state::Workspace;
+use crate::state::{Problem, Workspace};
 
 /// Reads a decimal number.
-fn number(text: &str) -> Option<f64>
+pub(crate) fn number(text: &str) -> Option<f64>
 {
     text.trim().parse().ok().filter(|value: &f64| value.is_finite())
 }
 
-/// Reads one point per line: offset, then level.
-fn points(text: &str) -> Option<Vec<Pair>>
+/// Builds the button that explains `subject` in a bubble. `assets/help.js` shows
+/// the bubble.
+pub(crate) fn help(subject: &'static str, text: impl Into<String>) -> impl IntoView
 {
-    let mut points = Vec::new();
-    for line in text.lines().map(str::trim).filter(|line| !line.is_empty())
+    view!
     {
-        let mut values = line.split_whitespace().map(number);
-        let (Some(offset), Some(level), None) = (values.next()?, values.next()?, values.next())
-        else
-        {
-            return None;
-        };
-        points.push([offset, level]);
+        <button type="button" class="q" aria-label=format!("Help: {subject}") data-tip=text.into()>
+            "?"
+        </button>
     }
-    Some(points)
 }
 
-/// Writes one point per line.
-fn point_lines(points: &[Pair]) -> String
+/// Builds a row of buttons where one choice at most is on.
+pub(crate) fn segments<T: Copy + Send + Sync + 'static>
+(
+    label: &'static str,
+    choices: impl IntoIterator<Item = (T, &'static str)>,
+    is_on: impl Fn(T) -> bool + Copy + Send + Sync + 'static,
+    is_off_limits: impl Fn(T) -> bool + Copy + Send + Sync + 'static,
+    choose: impl Fn(T) + Copy + Send + Sync + 'static,
+) -> impl IntoView
 {
-    let lines: Vec<_> = points.iter().map(|[x, y]| format!("{x}  {y}")).collect();
-    lines.join("\n")
-}
-
-/// Reads a list of numbers.
-fn list(text: &str) -> Option<Vec<f64>>
-{
-    text.split_whitespace().map(number).collect()
-}
-
-/// Writes a list of numbers, nine per line.
-fn list_lines(values: &[f64]) -> String
-{
-    let lines = values.chunks(9).map(|row|
+    let buttons: Vec<_> = choices.into_iter().map(|(value, text)| view!
     {
-        row.iter().map(f64::to_string).collect::<Vec<_>>().join("  ")
-    });
-    lines.collect::<Vec<_>>().join("\n")
+        <button type="button" aria-pressed=move || is_on(value).to_string()
+            prop:disabled=move || is_off_limits(value) on:click=move |_| choose(value)>
+            {text}
+        </button>
+    }).collect();
+    view! { <div class="seg" role="group" aria-label=label>{buttons}</div> }
 }
 
 /// Follows the text of a value. A value that changes elsewhere, such as on the
@@ -66,18 +58,73 @@ fn shown
     Memo::new(move |_| workspace.unread(name).unwrap_or_else(|| value.get()))
 }
 
-/// Builds a line of text. `name` is the field of the scenario file.
+/// Tells whether a field prevents a computation: its text cannot be read, or the
+/// validation rejects its value.
+fn is_wrong(workspace: Workspace, name: &'static str) -> bool
+{
+    workspace.unread(name).is_some()
+        || workspace.valid().is_err_and(|problem|
+        {
+            problem.field.is_some_and(|field|
+            {
+                name == field || name.strip_prefix(field).is_some_and(|rest| rest.starts_with('.'))
+            })
+        })
+}
+
+/// States what is wrong with a field, next to it.
+fn complaint(workspace: Workspace, name: &'static str, wrong: Memo<bool>) -> impl IntoView
+{
+    move || wrong.get().then(||
+    {
+        let problem = match workspace.unread(name)
+        {
+            Some(_) => Some(Problem::unread(name)),
+            None => workspace.valid().err(),
+        };
+        let text = problem.map(|problem| problem.text());
+        view! { <span class="complaint">{text}</span> }
+    })
+}
+
+/// Name, label, help and unit of a field.
+#[derive(Clone, Copy)]
+pub(crate) struct Label
+{
+    /// Field of the scenario file.
+    name: &'static str,
+    text: &'static str,
+    unit: &'static str,
+    help: Option<&'static str>,
+}
+
+/// Describes a field without help.
+pub(crate) const fn label(name: &'static str, text: &'static str, unit: &'static str) -> Label
+{
+    Label { name, text, unit, help: None }
+}
+
+impl Label
+{
+    /// Adds a help bubble.
+    pub(crate) const fn help(self, help: &'static str) -> Self
+    {
+        Self { help: Some(help), ..self }
+    }
+}
+
+/// Builds a line of text. `mode` is the keyboard of a touch screen.
 fn line
 (
     workspace: Workspace,
-    name: &'static str,
-    label: &'static str,
-    unit: &'static str,
+    label: Label,
+    mode: &'static str,
     get: impl Fn(&StudyInput) -> String + Copy + Send + Sync + 'static,
     set: impl Fn(&str) -> bool + 'static,
 ) -> impl IntoView
 {
-    let unread = move || workspace.unread(name).is_some();
+    let Label { name, text, unit, help: tip } = label;
+    let wrong = Memo::new(move |_| is_wrong(workspace, name));
     let shown = shown(workspace, name, get);
     let change = move |event|
     {
@@ -85,15 +132,17 @@ fn line
         let readable = set(&text);
         workspace.mark(name, (!readable).then_some(text));
     };
+    let class = if mode == "text" { "r text" } else { "r" };
     view!
     {
-        <label class="field" class:unread=unread>
-            <span>{label}</span>
-            <input type="text" name=name autocomplete="off"
-                aria-invalid=move || unread().to_string()
+        <div class=class class:wrong=wrong>
+            <span><label for=name>{text}</label>{tip.map(|tip| help(text, tip))}</span>
+            <input type="text" id=name name=name autocomplete="off" inputmode=mode
+                aria-invalid=move || wrong.get().to_string()
                 prop:value=shown on:change=change/>
             <span class="unit">{unit}</span>
-        </label>
+            {complaint(workspace, name, wrong)}
+        </div>
     }
 }
 
@@ -101,9 +150,7 @@ fn line
 pub(crate) fn decimal
 (
     workspace: Workspace,
-    name: &'static str,
-    label: &'static str,
-    unit: &'static str,
+    label: Label,
     get: fn(&StudyInput) -> f64,
     set: fn(&mut StudyInput, f64),
 ) -> impl IntoView
@@ -114,7 +161,7 @@ pub(crate) fn decimal
         let value = get(study);
         if value.is_finite() { value.to_string() } else { String::new() }
     };
-    line(workspace, name, label, unit, text, move |text|
+    line(workspace, label, "decimal", text, move |text|
     {
         let value = number(text);
         if let Some(value) = value
@@ -129,15 +176,13 @@ pub(crate) fn decimal
 pub(crate) fn optional
 (
     workspace: Workspace,
-    name: &'static str,
-    label: &'static str,
-    unit: &'static str,
+    label: Label,
     get: fn(&StudyInput) -> Option<f64>,
     set: fn(&mut StudyInput, Option<f64>),
 ) -> impl IntoView
 {
     let text = move |study: &StudyInput| get(study).map(|x| x.to_string()).unwrap_or_default();
-    line(workspace, name, label, unit, text, move |text|
+    line(workspace, label, "decimal", text, move |text|
     {
         let value = number(text);
         let readable = value.is_some() || text.trim().is_empty();
@@ -153,133 +198,16 @@ pub(crate) fn optional
 pub(crate) fn text
 (
     workspace: Workspace,
-    name: &'static str,
-    label: &'static str,
+    label: Label,
     get: fn(&StudyInput) -> String,
     set: fn(&mut StudyInput, String),
 ) -> impl IntoView
 {
-    line(workspace, name, label, "", get, move |text|
+    line(workspace, label, "text", get, move |text|
     {
         workspace.edit(|study| set(study, text.to_owned()));
         true
     })
-}
-
-/// Builds a block of lines.
-fn block
-(
-    workspace: Workspace,
-    name: &'static str,
-    label: &'static str,
-    rows: &'static str,
-    get: impl Fn(&StudyInput) -> String + Copy + Send + Sync + 'static,
-    set: impl Fn(&str) -> bool + 'static,
-) -> impl IntoView
-{
-    let unread = move || workspace.unread(name).is_some();
-    let shown = shown(workspace, name, get);
-    let change = move |event|
-    {
-        let text = event_target_value(&event);
-        let readable = set(&text);
-        workspace.mark(name, (!readable).then_some(text));
-    };
-    view!
-    {
-        <label class="block" class:unread=unread>
-            <span>{label}</span>
-            <textarea name=name rows=rows spellcheck="false"
-                aria-invalid=move || unread().to_string()
-                prop:value=shown on:change=change></textarea>
-        </label>
-    }
-}
-
-/// Builds a field for points, one per line.
-pub(crate) fn curve
-(
-    workspace: Workspace,
-    name: &'static str,
-    label: &'static str,
-    get: fn(&StudyInput) -> &Vec<Pair>,
-    set: fn(&mut StudyInput, Vec<Pair>),
-) -> impl IntoView
-{
-    block(workspace, name, label, "5", move |study| point_lines(get(study)), move |text|
-    {
-        let value = points(text);
-        let readable = value.is_some();
-        if let Some(value) = value
-        {
-            workspace.edit(|study| set(study, value));
-        }
-        readable
-    })
-}
-
-/// Builds a field for a list of numbers.
-pub(crate) fn numbers
-(
-    workspace: Workspace,
-    name: &'static str,
-    label: &'static str,
-    get: fn(&StudyInput) -> &Vec<f64>,
-    set: fn(&mut StudyInput, Vec<f64>),
-) -> impl IntoView
-{
-    block(workspace, name, label, "4", move |study| list_lines(get(study)), move |text|
-    {
-        let value = list(text);
-        let readable = value.is_some();
-        if let Some(value) = value
-        {
-            workspace.edit(|study| set(study, value));
-        }
-        readable
-    })
-}
-
-/// Choice of a list: value, text, and whether the study allows it.
-pub(crate) type Choice<T> = (T, &'static str, fn(&StudyInput) -> bool);
-
-/// Builds a list of choices.
-pub(crate) fn choice<T: Copy + PartialEq + Send + Sync + 'static>
-(
-    workspace: Workspace,
-    name: &'static str,
-    label: &'static str,
-    choices: &'static [Choice<T>],
-    get: fn(&StudyInput) -> T,
-    set: fn(&mut StudyInput, T),
-) -> impl IntoView
-{
-    let change = move |event|
-    {
-        let index = event_target_value(&event).parse::<usize>().ok();
-        if let Some((value, _, _)) = index.and_then(|index| choices.get(index))
-        {
-            workspace.edit(|study| set(study, *value));
-        }
-    };
-    let options = choices.iter().enumerate().map(|(index, (value, text, allowed))|
-    {
-        let chosen = move || workspace.read(|study| get(study) == *value);
-        let refused = move || !workspace.read(allowed);
-        view!
-        {
-            <option value=index.to_string() prop:selected=chosen prop:disabled=refused>
-                {*text}
-            </option>
-        }
-    });
-    view!
-    {
-        <label class="field">
-            <span>{label}</span>
-            <select name=name on:change=change>{options.collect_view()}</select>
-        </label>
-    }
 }
 
 #[cfg(test)]
@@ -295,26 +223,5 @@ mod tests
         {
             assert_eq!(number(text), None, "{text}");
         }
-    }
-
-    #[test]
-    fn points_need_two_numbers_per_line()
-    {
-        let read = points("0.77 26\n\n 0.97\t71 ");
-        assert_eq!(read, Some(vec![[0.77, 26.0], [0.97, 71.0]]));
-        assert_eq!(points(&point_lines(&[[25.0, 70.0]])), Some(vec![[25.0, 70.0]]));
-        assert_eq!(points(""), Some(Vec::new()));
-        for text in ["1", "1 2 3", "1 x", "1 2 x"]
-        {
-            assert_eq!(points(text), None, "{text}");
-        }
-    }
-
-    #[test]
-    fn a_list_reads_back()
-    {
-        let values: Vec<_> = (0..36_i32).map(|index| f64::from(index) / 10.0).collect();
-        assert_eq!(list(&list_lines(&values)), Some(values));
-        assert_eq!(list("1 a"), None);
     }
 }

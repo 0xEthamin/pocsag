@@ -1,7 +1,7 @@
 //! Axes and curves.
 
 use crate::notes::number;
-use crate::svg::{Anchor, Figure, INK, MUTED, WIDTH};
+use crate::svg::{Anchor, Figure, INK, MUTED, Style};
 
 /// Left edge of the plot area.
 const LEFT: f64 = 64.0;
@@ -9,8 +9,14 @@ const LEFT: f64 = 64.0;
 /// Room on the right for the names of the lines.
 const RIGHT: f64 = 168.0;
 
+/// Same as [`RIGHT`], for half a screen.
+const NARROW_RIGHT: f64 = 138.0;
+
 /// Height of the plot area.
 const HEIGHT: f64 = 340.0;
+
+/// Same as [`HEIGHT`], for half a screen.
+const NARROW_HEIGHT: f64 = 270.0;
 
 /// Largest number of ticks of a linear axis.
 const MAX_TICKS: u16 = 200;
@@ -69,6 +75,9 @@ pub(crate) struct Plot<'a>
     x: Axis<'a>,
     y: Axis<'a>,
     top: f64,
+    /// Right edge and height of the plot area.
+    right: f64,
+    height: f64,
     names: Vec<(f64, String)>,
 }
 
@@ -77,9 +86,14 @@ impl<'a> Plot<'a>
     /// Draws the grid and the axes under the current content of a figure.
     pub(crate) fn new(figure: &mut Figure, x: Axis<'a>, y: Axis<'a>) -> Self
     {
-        let plot = Self { x, y, top: figure.y + 26.0, names: Vec::new() };
-        let (left, right) = (LEFT, WIDTH - RIGHT);
-        let bottom = plot.top + HEIGHT;
+        let (room, height) = match figure.style
+        {
+            Style::HalfScreen => (NARROW_RIGHT, NARROW_HEIGHT),
+            Style::Report | Style::Screen => (RIGHT, HEIGHT),
+        };
+        let (left, right) = (LEFT, figure.style.width() - room);
+        let plot = Self { x, y, top: figure.y + 26.0, right, height, names: Vec::new() };
+        let bottom = plot.top + height;
         for tick in &plot.y.ticks
         {
             let y = plot.vertical(*tick);
@@ -101,19 +115,19 @@ impl<'a> Plot<'a>
     /// Returns the abscissa of a value.
     pub(crate) fn horizontal(&self, value: f64) -> f64
     {
-        LEFT + (WIDTH - RIGHT - LEFT) * self.x.fraction(value)
+        LEFT + (self.right - LEFT) * self.x.fraction(value)
     }
 
     /// Returns the ordinate of a value.
     pub(crate) fn vertical(&self, value: f64) -> f64
     {
-        self.top + HEIGHT * (1.0 - self.y.fraction(value))
+        self.top + self.height * (1.0 - self.y.fraction(value))
     }
 
     /// Returns the top and the height of the plot area.
     pub(crate) fn extent(&self) -> (f64, f64)
     {
-        (self.top, HEIGHT)
+        (self.top, self.height)
     }
 
     /// Draws a curve and names its right end.
@@ -170,7 +184,7 @@ impl<'a> Plot<'a>
     {
         self.names.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut previous = f64::NEG_INFINITY;
-        let x = WIDTH - RIGHT;
+        let x = self.right;
         for (y, name) in &self.names
         {
             let place = y.max(previous + NAME_GAP);

@@ -21,6 +21,31 @@ Strict means 100 % line coverage and no surviving mutant.
 
 ## Decisions
 
+### Page: settings on the left, results on the right
+
+- The page is a tool that fills the screen. A change of a setting updates the key
+  figures and the view beside it. Narrow screens stack the results over the
+  settings.
+- A scenario is one set of parameters. The top bar shows three base scenarios of
+  the report and the user scenario. A change of a base scenario goes to a copy,
+  the user scenario, and an undo brings back the one it replaces.
+- Views: map, spectrum, levels, C/I or I/N, link budget, comparison. The
+  comparison shows two scenarios at one scale with their differences, computed
+  before rounding.
+- The user drags the points of the mask, of the selectivity curve and of the
+  antenna pattern, or types their values. A drag moves a draft, and the
+  calculation runs when the point drops.
+- Help is in the "?" bubbles. The assumptions, validity flags, sources and
+  licences are on the Notes page. The validity flags also show under the key
+  figures.
+- A distance and an area do not share a geometry: the distance is on the line of
+  the two sites, the area is on the map with the antenna pattern. The page gives
+  the cause of each, which can differ.
+- "Coverage edge" replaces the wanted signal computed for Metz by the level at the
+  edge of coverage. The key figures and the map change together, under a warning.
+- Blue is blocking, red is interference, alone or with blocking. The figures of
+  the report keep blue and orange.
+
 ### Rendering: client side (CSR)
 
 leptos runs in the browser and the server sends static files.
@@ -84,8 +109,10 @@ file, so the published image is the tested one.
 
 `figures` returns SVG text. The page inserts it and the exporter saves it, so
 the report shows the curves of the tool. A JavaScript library would need a
-second implementation for the report. Each figure states its assumptions and,
-in a separate block, the validity flags of the model.
+second implementation for the report. A figure of the report states its
+assumptions and, in a separate block, the validity flags of the model.
+`figures::Style` chooses between this document and the drawing alone, in the
+colours of the page and at the full or half width of the screen.
 
 `rsvg-convert` converts the files for LaTeX. It stores the background of a map
 without compression (21 MB), which Ghostscript reduces to 2 MB:
@@ -106,12 +133,29 @@ done
   JavaScript.
 - Two images of Metz (map and aerial view, about 14 km by 9 km) are part of the
   page and need no network. IGN tiles cover them when the browser is online.
-- Leaflet only places the sites: the user drags a marker or types its position.
-  `figures` draws the exclusion map as SVG over the same image, for the page and
-  for the report. The sites must lie inside the image.
+- The page shows the excluded area on the Leaflet map, by criterion that fails.
+  `ExclusionMap::overlay` in `figures` draws it as SVG with the corners that it
+  covers, and Leaflet stretches it over them. The map of the report comes from
+  `ExclusionMap::draw`, with the same cells and contours. The sites must lie
+  inside the image.
+- If the image cuts the area, `ExclusionMap::widened` computes it again on a
+  square around the DAB+ transmitter, 20 to 320 km wide. The cells then measure
+  50 to 800 m instead of 25 m. On circles of known radius the area is within 0.5 %.
+  Offline, the background stops at the image. The report does not use these
+  squares.
+- The view opens on both sites and stays the same for every area that it holds,
+  so two studies compare at one scale. For a larger area it zooms out by steps.
+  Compare gives both maps the larger view.
+- The user drags a site or types its position. The distance between the sites,
+  which the curves use, then follows. The report scenarios keep 4.2 km.
 - `tools/basemap/fetch.py` downloads the images again. Changing their corners
   requires the same change in `site-map.js` and in `crates/figures/src/map.rs`.
 - Leaflet 1.9.4 is copied in `crates/web/vendor/leaflet`, with its licence.
+
+### Font: Arimo, vendored
+
+`crates/web/vendor/arimo` holds one variable font file (Latin, 20 KB) with its
+licence, so the page looks the same offline.
 
 ### Scenario files: TOML in the units of the page
 
@@ -123,7 +167,7 @@ done
 - A file has at most 64 KiB, and a curve at most 32 points. The page checks the
   size of a file before it reads it. An unknown field is an error.
 - The page hides the results while an input is invalid, so a number on the
-  screen always matches the fields.
+  screen always matches the fields. It names the field and opens its group.
 - `figures` escapes the names and titles, which reach the page inside SVG text.
 
 ### Exporter
@@ -171,6 +215,7 @@ change of a default replaces these files in the same commit.
 | `web-sys`, `js-sys` 0.3, `wasm-bindgen` 0.2, `wasm-bindgen-futures` 0.4 | loading and saving files |
 | `serde` 1, `toml` 1 | scenario files |
 | Leaflet 1.9.4 (JavaScript, vendored) | map |
+| Arimo (font, vendored, SIL Open Font License 1.1) | text of the page |
 
 `Cargo.lock` fixes the exact versions. Property tests sweep fixed ranges and need no crate.
 

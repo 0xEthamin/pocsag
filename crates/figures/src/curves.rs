@@ -6,7 +6,7 @@ use crate::entry::{Entry, distance, reach};
 use crate::error::FigureError;
 use crate::notes::{self, Rule};
 use crate::plot::{Axis, Plot};
-use crate::svg::{AQUA, BLUE, Figure, INK, Item, Key, MUTED, ORANGE, VIOLET};
+use crate::svg::{AQUA, BLUE, Figure, INK, Item, Key, MUTED, ORANGE, Style, VIOLET};
 
 /// Points of a curve.
 const POINTS: u16 = 240;
@@ -66,7 +66,7 @@ fn axis<'a>(label: &'a str, curves: &[&[(f64, f64)]], thresholds: &[f64], step: 
 /// # Errors
 ///
 /// Rejects sites closer than three times d0.
-pub fn levels(entry: &Entry) -> Result<String, FigureError>
+pub fn levels(entry: &Entry, style: Style) -> Result<String, FigureError>
 {
     let points = sweep(entry, Side::Towards)?;
     let rule = Rule::new(entry);
@@ -88,7 +88,8 @@ pub fn levels(entry: &Entry) -> Result<String, FigureError>
         Some(limit) => format!("{} dBm", notes::number(limit, 2)),
         None => format!("C - {} dB", rule.limit),
     };
-    let mut figure = Figure::new(
+    let mut figure = Figure::styled_for(
+        style,
         &format!("{}: received levels between the two sites", entry.name),
         &format!(
             "The {} criterion fails where the total interference exceeds {allowed_name}. \
@@ -162,11 +163,11 @@ pub fn levels(entry: &Entry) -> Result<String, FigureError>
 /// # Errors
 ///
 /// Rejects sites closer than three times d0.
-pub fn ratios(entry: &Entry) -> Result<String, FigureError>
+pub fn ratios(entry: &Entry, style: Style) -> Result<String, FigureError>
 {
     if let Some(limit) = entry.study.criterion.noise
     {
-        return noise_ratio(entry, limit.ratio.value());
+        return noise_ratio(entry, limit.ratio.value(), style);
     }
     let required = entry.study.criterion.ratio.value();
     let ratio = notes::number(required, 1);
@@ -175,7 +176,8 @@ pub fn ratios(entry: &Entry) -> Result<String, FigureError>
     let away = curve(&away, |point| point.ratio.value());
     let limits = entry.model.protection().interference;
 
-    let mut figure = Figure::new(
+    let mut figure = Figure::styled_for(
+        style,
         &format!("{}: C/I on both sides of the DAB+ transmitter", entry.name),
         "I is the total interference: unwanted emissions plus the selectivity part. \
          Blocking is a separate criterion and is not shown.",
@@ -218,13 +220,14 @@ pub fn ratios(entry: &Entry) -> Result<String, FigureError>
 }
 
 /// Draws I/N against distance, the same on both sides, with its limit.
-fn noise_ratio(entry: &Entry, highest: f64) -> Result<String, FigureError>
+fn noise_ratio(entry: &Entry, highest: f64, style: Style) -> Result<String, FigureError>
 {
     let points = sweep(entry, Side::Away)?;
     let level = entry.model.noise().map_or(0.0, |noise| noise.level.value());
     let ratio = curve(&points, |point| point.interference.value() - level);
     let limit = entry.model.protection().interference.away;
-    let mut figure = Figure::new(
+    let mut figure = Figure::styled_for(
+        style,
         &format!("{}: I/N against distance", entry.name),
         "I is the total interference: unwanted emissions plus the selectivity part. It does not \
          depend on C. Blocking is a separate criterion and is not shown.",
@@ -339,8 +342,9 @@ pub fn case_study(entry: &Entry) -> Result<String, FigureError>
     Ok(figure.finish())
 }
 
-/// Returns the assumptions of the distance curves.
-fn assumptions(entry: &Entry) -> Vec<String>
+/// Returns the assumptions of the distances of a study, one per line.
+#[must_use]
+pub fn assumptions(entry: &Entry) -> Vec<String>
 {
     let mut lines = vec![
         notes::transmitter(entry),
@@ -374,12 +378,12 @@ mod tests
             let (figure, ratio) = (Db::new(9.0).unwrap(), Db::new(-6.0).unwrap());
             study.criterion.noise = Some(NoiseLimit { figure, ratio });
         });
-        for text in [levels(&limited).unwrap(), ratios(&limited).unwrap()]
+        for text in [levels, ratios].map(|draw| draw(&limited, Style::Report).unwrap())
         {
             assert!(text.contains("Criterion: I/N of -6 dB"));
             assert!(!text.contains("C/I"), "{text}");
         }
-        assert!(!levels(&entry(|_| ())).unwrap().contains("I/N"));
+        assert!(!levels(&entry(|_| ()), Style::Report).unwrap().contains("I/N"));
     }
 
     #[test]
@@ -397,10 +401,39 @@ mod tests
             let points = [point(25e3, 70.0), point(1e6, 90.0)];
             study.receiver.selectivity = SelectivityCurve::new(&points).unwrap();
         });
-        for text in [levels(&curved).unwrap(), crate::spectrum(&curved).unwrap()]
+        for text in
+        [
+            levels(&curved, Style::Report).unwrap(),
+            crate::spectrum(&curved, Style::Report).unwrap(),
+        ]
         {
             assert!(!text.contains("flat") && text.contains("curve"));
         }
-        assert!(levels(&entry(|_| ())).unwrap().contains("flat over the block"));
+        assert!(levels(&entry(|_| ()), Style::Report).unwrap().contains("flat over the block"));
+    }
+
+    #[test]
+    fn the_screen_shows_the_drawing_alone()
+    {
+        let entry = entry(|_| ());
+        let report = levels(&entry, Style::Report).unwrap();
+        assert!(report.contains(BLUE) && report.contains("Assumptions"));
+        for style in [Style::Screen, Style::HalfScreen]
+        {
+            let figures = [levels(&entry, style).unwrap(), ratios(&entry, style).unwrap(),
+                crate::spectrum(&entry, style).unwrap()];
+            for text in figures
+            {
+                for absent in [BLUE, ORANGE, VIOLET, AQUA, "Assumptions", "Validity"]
+                {
+                    assert!(!text.contains(absent), "{absent}");
+                }
+                assert!(text.contains("#d0021b") && text.contains("</svg>"));
+            }
+        }
+        // Both show the same distance.
+        let distance = "blocking: 1669 m";
+        assert!(report.contains(distance));
+        assert!(levels(&entry, Style::HalfScreen).unwrap().contains(distance));
     }
 }

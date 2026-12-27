@@ -18,7 +18,11 @@ wasm-bindgen-futures.workspace = true
 
 [dependencies.web-sys]
 workspace = true
-features = ["Blob", "File", "FileList", "HtmlAnchorElement", "HtmlElement", "HtmlInputElement", "Url"]
+features = [
+    "Blob", "DomRect", "Element", "File", "FileList", "HtmlAnchorElement", "HtmlCollection",
+    "HtmlDetailsElement", "HtmlElement", "HtmlInputElement", "KeyboardEvent", "PointerEvent",
+    "Url",
+]
 
 [lints]
 workspace = true

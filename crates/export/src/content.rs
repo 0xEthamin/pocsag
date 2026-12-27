@@ -1,6 +1,6 @@
 //! Content of the exported files.
 
-use figures::{Entry, ExclusionMap, FigureError, METZ, Palette, tables};
+use figures::{Entry, ExclusionMap, FigureError, METZ, Palette, Style, tables};
 use physics::{Case, PhysicsError, defaults};
 use scenarios::cases::{self, NamedStudy};
 
@@ -70,9 +70,9 @@ pub(crate) fn figures() -> Result<Vec<File>, FigureError>
     let receivers = [entry(baseline)?, second.clone()];
     Ok(vec![
         ("case_study.svg", figures::case_study(&slides)?),
-        ("s1_spectrum.svg", figures::spectrum(&reference)?),
-        ("s1_levels.svg", figures::levels(&reference)?),
-        ("s1_ratio.svg", figures::ratios(&reference)?),
+        ("s1_spectrum.svg", figures::spectrum(&reference, Style::Report)?),
+        ("s1_levels.svg", figures::levels(&reference, Style::Report)?),
+        ("s1_ratio.svg", figures::ratios(&reference, Style::Report)?),
         ("s1_map.svg", map(&reference, Case::Geometry)?.draw()?),
         ("s1_map_edge.svg", map(&reference, Case::Edge)?.draw()?),
         (

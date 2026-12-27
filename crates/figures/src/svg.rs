@@ -3,6 +3,9 @@
 /// Width of a figure.
 pub(crate) const WIDTH: f64 = 760.0;
 
+/// Width of a figure for half a screen.
+const NARROW: f64 = 540.0;
+
 /// Left and right margin of the texts.
 const MARGIN: f64 = 20.0;
 
@@ -81,9 +84,38 @@ pub(crate) enum Key
 /// Legend entry: key, colour and text.
 pub(crate) type Item<'a> = (Key, &'a str, &'a str);
 
+/// Destination of a figure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style
+{
+    /// Whole document: title, assumptions, validity flags, colours of the report.
+    Report,
+    /// Drawing alone, in the colours of the page, which shows the texts elsewhere.
+    Screen,
+    /// Same as [`Style::Screen`], for half the width of a screen.
+    HalfScreen,
+}
+
+impl Style
+{
+    /// Returns the width of the figure.
+    pub(crate) fn width(self) -> f64
+    {
+        if self == Self::HalfScreen { NARROW } else { WIDTH }
+    }
+}
+
+/// Colours of the page, in place of those of the report.
+const SCREEN: [(&str, &str); 4] =
+    [(BLUE, ON_SCREEN.0), (ORANGE, ON_SCREEN.1), (VIOLET, ON_SCREEN.1), (AQUA, "#757575")];
+
+/// Colours of blocking and of the interference in the page.
+pub(crate) const ON_SCREEN: (&str, &str) = ("#4a90e2", "#d0021b");
+
 /// Figure under construction. `y` is the bottom of what it holds.
 pub(crate) struct Figure
 {
+    pub(crate) style: Style,
     title: String,
     body: String,
     pub(crate) y: f64,
@@ -91,10 +123,21 @@ pub(crate) struct Figure
 
 impl Figure
 {
-    /// Starts a figure with its title and a line of context.
+    /// Starts a figure of the report with its title and a line of context.
     pub(crate) fn new(title: &str, subtitle: &str) -> Self
     {
-        let mut figure = Self { title: title.to_owned(), body: String::new(), y: 8.0 };
+        Self::styled_for(Style::Report, title, subtitle)
+    }
+
+    /// Starts a figure. The title and the context show in the report only.
+    pub(crate) fn styled_for(style: Style, title: &str, subtitle: &str) -> Self
+    {
+        let mut figure = Self { style, title: title.to_owned(), body: String::new(), y: 0.0 };
+        if style != Style::Report
+        {
+            return figure;
+        }
+        figure.y = 8.0;
         for line in wrap(title, TITLE_LINE)
         {
             figure.y += 20.0;
@@ -205,7 +248,7 @@ impl Figure
         {
             let text: String = text.chars().take(LEGEND_TEXT).collect();
             let width = 42.0 + text.chars().map(|_| 6.0).sum::<f64>();
-            if x > MARGIN && x + width > WIDTH - MARGIN
+            if x > MARGIN && x + width > self.style.width() - MARGIN
             {
                 x = MARGIN;
                 self.y += 18.0;
@@ -226,9 +269,13 @@ impl Figure
         self.y += 8.0;
     }
 
-    /// Writes blocks of small text, each under its heading.
+    /// Writes blocks of small text, each under its heading, in the report only.
     pub(crate) fn notes(&mut self, blocks: &[(&str, &[String])])
     {
+        if self.style != Style::Report
+        {
+            return;
+        }
         for (heading, lines) in blocks
         {
             self.y += 22.0;
@@ -253,6 +300,10 @@ impl Figure
     /// Returns the SVG document.
     pub(crate) fn finish(self) -> String
     {
+        if self.style != Style::Report
+        {
+            return self.finish_for_screen();
+        }
         let height = self.y + 16.0;
         let mut out = format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {WIDTH} {height:.0}\" \
@@ -262,6 +313,25 @@ impl Figure
         escape_into(&self.title, &mut out);
         out.push_str("</title>\n<rect width=\"100%\" height=\"100%\" fill=\"#ffffff\"/>\n");
         out.push_str(&self.body);
+        out.push_str("</svg>\n");
+        out
+    }
+
+    /// Returns the drawing for the page, which gives the size and the font.
+    fn finish_for_screen(self) -> String
+    {
+        let mut out = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {} {:.0}\" role=\"img\">\n\
+             <title>",
+            self.style.width(),
+            self.y + 8.0,
+        );
+        escape_into(&self.title, &mut out);
+        out.push_str("</title>\n");
+        let body = SCREEN
+            .iter()
+            .fold(self.body, |body, (report, screen)| body.replace(report, screen));
+        out.push_str(&body);
         out.push_str("</svg>\n");
         out
     }

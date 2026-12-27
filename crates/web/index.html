@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121212">
   <title>DAB+ / POCSAG compatibility</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
@@ -11,7 +12,11 @@
   <link data-trunk rel="copy-dir" href="assets">
   <script src="vendor/leaflet/leaflet.js"></script>
   <script src="assets/site-map.js"></script>
+  <script src="assets/help.js"></script>
   <link data-trunk rel="rust" data-wasm-opt="0">
 </head>
-<body></body>
+<body>
+  <p class="loading">Loading the calculation&hellip;</p>
+  <noscript><p class="loading">This tool computes in the browser and needs JavaScript.</p></noscript>
+</body>
 </html>

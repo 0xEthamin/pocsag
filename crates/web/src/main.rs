@@ -1,18 +1,23 @@
 //! Web user interface.
 //!
-//! The page edits the inputs of one to three studies. `scenarios` validates
-//! them, `physics` computes and `figures` draws, so the page shows the figures
-//! of the report. No input reaches `physics` before its validation.
+//! A tool with its settings on the left and its results on the right.
+//! `scenarios` validates the inputs, `physics` computes and `figures` draws. No
+//! input reaches `physics` before its validation.
 
 mod budget;
+mod chart;
 mod compare;
 mod fields;
 mod files;
 mod form;
-mod output;
+mod names;
+mod notes;
+mod outcome;
+mod readout;
 mod sites;
 mod state;
-mod toolbar;
+mod topbar;
+mod view;
 
 use leptos::prelude::*;
 
@@ -24,23 +29,23 @@ fn app() -> impl IntoView
     match Workspace::new()
     {
         Ok(workspace) => page(workspace).into_any(),
-        Err(error) => view! { <p class="error">{error.to_string()}</p> }.into_any(),
+        Err(error) => view! { <main class="page"><p>{error.to_string()}</p></main> }.into_any(),
     }
 }
 
 /// Builds the page over its state.
-fn page(workspace: Workspace) -> impl IntoView
+fn page(w: Workspace) -> impl IntoView
 {
+    let content = move || match w.notes.get()
+    {
+        true => notes::view(w).into_any(),
+        false => view! { {view::view(w)} {form::view(w)} }.into_any(),
+    };
     view!
     {
-        <header>
-            <h1>"DAB+ / POCSAG compatibility"</h1>
-            {toolbar::view(workspace)}
-        </header>
-        <main>
-            <section class="inputs" aria-label="Inputs">{form::view(workspace)}</section>
-            <section class="results" aria-label="Results">{output::view(workspace)}</section>
-        </main>
+        {topbar::view(w)}
+        {topbar::message(w)}
+        {content}
     }
 }
 

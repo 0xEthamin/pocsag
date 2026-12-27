@@ -7,9 +7,10 @@ blocking.
 
 School project, EMC course, ISEP.
 
-The page computes in the browser. It shows each term of the link budget, the
-protection distances with their validity flags, the plots and the exclusion map
-of Metz, and compares up to three studies. It loads and saves scenarios as
+The page computes in the browser. The settings are on the left, the results on the
+right: protection distance, area at risk on the map of Metz, plots and link budget.
+The top bar shows three scenarios of the report and the one of the user. The page
+compares two scenarios side by side, and loads and saves them as
 [TOML files](scenarios).
 
 ## Run
@@ -43,7 +44,7 @@ CI publishes the image for x86-64 Linux as `ghcr.io/0xethamin/pocsag`:
 
 | Tag | Content |
 |---|---|
-| `latest`, `0.1.0` | A release |
+| `latest`, `1.0.0` | A release |
 | `main` | Last commit of `main` that passed every check |
 | `sha-1a2b3c4` | One commit |
 
@@ -93,3 +94,4 @@ gh attestation verify oci://ghcr.io/0xethamin/pocsag:latest --repo 0xEthamin/poc
 - Map backgrounds: Plan IGN and BD ORTHO, (c) IGN, Licence Ouverte 2.0.
 - Site positions: (c) OpenStreetMap contributors, ODbL.
 - [Leaflet](https://leafletjs.com), BSD-2-Clause.
+- [Arimo](https://github.com/googlefonts/arimo), SIL Open Font License 1.1.

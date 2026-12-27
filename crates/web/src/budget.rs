@@ -4,9 +4,18 @@ use figures::{mechanism, number, point_flags, reach, study_flags};
 use leptos::prelude::*;
 use physics::{Assessment, Case, Height, Limit, LocalFrame, Metres, Model, PhysicsError};
 use physics::{Reach, Side, Sight};
-use scenarios::input::{Checked, Inspected};
+use scenarios::input::{Checked, Inspected, Placement};
 
-use crate::state::Ready;
+use crate::fields::{decimal, help, label, segments};
+use crate::state::{Ready, Workspace};
+
+/// Places of the inspected receiver.
+const PLACEMENTS: [(Placement, &str); 3] =
+[
+    (Placement::Away, "Behind the DAB+ tower"),
+    (Placement::Towards, "Towards the POCSAG site"),
+    (Placement::Coordinates, "On the map"),
+];
 
 /// Line of a budget: term, value and unit.
 type Line = (String, f64, &'static str);
@@ -44,12 +53,12 @@ fn place(checked: &Checked, model: &Model) -> Result<Place, PhysicsError>
             let side_name = match side
             {
                 Side::Towards => "towards the POCSAG site",
-                Side::Away => "behind the DAB+ site",
+                Side::Away => "behind the DAB+ tower",
             };
             Ok(Place
             {
                 text: format!(
-                    "{} m from the DAB+ site, {side_name}, on the line of the two sites",
+                    "{} m from the DAB+ tower, {side_name}, on the line of the two sites",
                     number(distance.value(), 0),
                 ),
                 computed: model.on_axis(side, distance, Case::Geometry),
@@ -65,7 +74,7 @@ fn place(checked: &Checked, model: &Model) -> Result<Place, PhysicsError>
             Ok(Place
             {
                 text: format!(
-                    "{:.5}, {:.5} on the map, {} m from the DAB+ site at azimuth {} deg",
+                    "{:.5}, {:.5} on the map, {} m from the DAB+ tower at azimuth {} deg",
                     point.latitude(),
                     point.longitude(),
                     number(receiver.range().value(), 0),
@@ -81,7 +90,7 @@ fn place(checked: &Checked, model: &Model) -> Result<Place, PhysicsError>
 }
 
 /// Builds a table of terms.
-fn table(caption: &'static str, lines: Vec<Line>) -> impl IntoView
+fn table(caption: &'static str, tip: Option<&'static str>, lines: Vec<Line>) -> impl IntoView
 {
     let rows = lines.into_iter().map(|(term, value, unit)| view!
     {
@@ -90,7 +99,7 @@ fn table(caption: &'static str, lines: Vec<Line>) -> impl IntoView
     view!
     {
         <table class="budget">
-            <caption>{caption}</caption>
+            <caption>{caption}{tip.map(|tip| help(caption, tip))}</caption>
             <tbody>{rows.collect_view()}</tbody>
         </table>
     }
@@ -261,7 +270,7 @@ fn distances(ready: &Ready) -> impl IntoView
     view!
     {
         <table>
-            <caption>"Protection distances from the DAB+ site"</caption>
+            <caption>"Protection distances from the DAB+ tower"</caption>
             <thead><tr>
                 <th scope="col">"Criterion"</th><th scope="col">"Distance"</th>
                 <th scope="col">"Validity flags at this distance"</th>
@@ -289,13 +298,13 @@ fn validity(ready: &Ready, place: &Place) -> impl IntoView
     };
     view!
     {
-        <aside class="validity" class:raised=raised aria-label="Validity flags">
-            <h2>"Validity flags"</h2>
-            <h3>"Whole study"</h3>
+        <section class="validity" class:raised=raised aria-label="Validity flags">
+            <h3>"Validity flags"</h3>
+            <h4>"Whole study"</h4>
             {items(study)}
-            <h3>"Inspected receiver"</h3>
+            <h4>"Inspected receiver"</h4>
             {items(point)}
-        </aside>
+        </section>
     }
 }
 
@@ -340,17 +349,59 @@ fn elevation(ready: &Ready, place: &Place) -> Option<impl IntoView + use<>>
     Some(view!
     {
         <section class="elevation">
-            <h2>"Antenna heights, for information"</h2>
+            <h3>
+                "Antenna heights, for information"
+                {help("Antenna heights", "Heights above flat ground. They change no level, no \
+                    distance and no map: the path loss model has no height term, and a higher mast \
+                    may extend the real area at risk.")}
+            </h3>
             <ul>{items.collect_view()}</ul>
-            <p>
-                "Heights above flat ground. They change no level, no distance and no map: the path \
-                 loss model has no height term, and a higher mast may extend the real exclusion \
-                 area. The angle helps to read a vertical pattern. The vertical attenuation is one \
-                 value for all distances."
-            </p>
         </section>
     })
 }
+
+/// Builds the fields that place the receiver.
+pub(crate) fn receiver(w: Workspace) -> impl IntoView
+{
+    let on_map = Memo::new(move |_|
+    {
+        w.read(|study| study.geometry.placement == Placement::Coordinates)
+    });
+    let fields = move || match on_map.get()
+    {
+        true => view!
+        {
+            {decimal(w, label("geometry.receiver.latitude", "Latitude", "deg")
+                .help("The receiver has a marker on the Map tab. Drag it to move the receiver."),
+                |s| s.geometry.receiver[0], |s, x| s.geometry.receiver[0] = x)}
+            {decimal(w, label("geometry.receiver.longitude", "Longitude", "deg"),
+                |s| s.geometry.receiver[1], |s, x| s.geometry.receiver[1] = x)}
+        }
+        .into_any(),
+        false => decimal(w, label("geometry.receiver_m", "Distance to the DAB+ tower", "m"),
+            |s| s.geometry.receiver_m, |s, x| s.geometry.receiver_m = x).into_any(),
+    };
+    view!
+    {
+        <div class="where">
+            <span>"Receiver"</span>
+            {segments("Place of the receiver", PLACEMENTS,
+                move |place| w.read(|study| study.geometry.placement == place), |_| false,
+                move |place|
+                {
+                    w.edit(|study| study.geometry.placement = place);
+                    w.forget(&["geometry.receiver"]);
+                })}
+            {fields}
+        </div>
+    }
+}
+
+/// Help of the radiated terms.
+const TERMS: &str = "S is the rejection of the DAB+ block by the receiver filter: the selectivity \
+                     plus the required C/I. ACLR is the DAB+ power over its unwanted emissions in \
+                     the paging channel. ACIR is the DAB+ power over the total interference, with \
+                     the selectivity part.";
 
 /// Builds the results of a study.
 pub(crate) fn view(ready: &Ready) -> AnyView
@@ -358,24 +409,27 @@ pub(crate) fn view(ready: &Ready) -> AnyView
     let place = match place(&ready.checked, ready.entry.model())
     {
         Ok(place) => place,
-        Err(error) => return view! { <p class="error">{error.to_string()}</p> }.into_any(),
+        Err(error) => return view! { <p class="pad">{error.to_string()}</p> }.into_any(),
     };
     let verdict = match place.computed.exclusion()
     {
-        None => "Both criteria hold at this point.".to_owned(),
-        Some(found) => format!("Excluded point. Lowest margin: {}.", mechanism(Some(found))),
+        None => "At this receiver, both criteria hold.".to_owned(),
+        Some(found) => format!(
+            "At this receiver, a pager may miss an alert. Lowest margin: {}.",
+            mechanism(Some(found)),
+        ),
     };
     let excluded = place.computed.exclusion().is_some();
     view!
     {
-        <p><strong>"Inspected receiver: "</strong>{place.text.clone()}</p>
+        <p>{place.text.clone()}</p>
         <p class="verdict" class:fails=excluded>{verdict}</p>
         {validity(ready, &place)}
         {criteria_table(ready, &place)}
         {distances(ready)}
         <div class="columns">
-            {table("Radiated terms", radiated(ready))}
-            {table("Received terms at the inspected receiver", received(ready, &place))}
+            {table("Radiated terms", Some(TERMS), radiated(ready))}
+            {table("Received terms at this receiver", None, received(ready, &place))}
         </div>
         {elevation(ready, &place)}
     }

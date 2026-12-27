@@ -5,7 +5,7 @@ use physics::{Hertz, PhysicsError};
 use crate::entry::Entry;
 use crate::notes::{self, number};
 use crate::plot::{Axis, Plot};
-use crate::svg::{AQUA, Anchor, BLUE, Figure, INK, Key, ORANGE};
+use crate::svg::{AQUA, Anchor, BLUE, Figure, INK, Key, ORANGE, Style};
 
 /// Smallest half width of the figure around the block centre, in Hz.
 const HALF_SPAN: f64 = 2.5e6;
@@ -21,7 +21,7 @@ const STEP: f64 = 5e3;
 /// # Errors
 ///
 /// Rejects frequencies out of range.
-pub fn spectrum(entry: &Entry) -> Result<String, PhysicsError>
+pub fn spectrum(entry: &Entry, style: Style) -> Result<String, PhysicsError>
 {
     let (dab, pocsag) = (&entry.study.dab, &entry.study.pocsag);
     let terms = entry.model.emissions();
@@ -36,7 +36,8 @@ pub fn spectrum(entry: &Entry) -> Result<String, PhysicsError>
     let ratio = entry.study.criterion.ratio.value();
     let reference = number(dab.mask.reference().value() / 1e3, 1);
 
-    let mut figure = Figure::new(
+    let mut figure = Figure::styled_for(
+        style,
         &format!("{}: DAB+ emission mask and response of the receiver", entry.name),
         "The mask crosses the channel, where no receiver filter can act. The block itself \
          reaches the receiver through its finite rejection.",
@@ -67,7 +68,12 @@ pub fn spectrum(entry: &Entry) -> Result<String, PhysicsError>
     let (top, height) = plot.extent();
     figure.rectangle(left, top, (width, height), BLUE, 0.15);
     let middle = left + width / 2.0;
-    let block = format!("DAB+ block, {} MHz", number(mhz(dab.bandwidth.value()), 3));
+    let narrow = style == Style::HalfScreen;
+    let block = match narrow
+    {
+        true => "DAB+ block".to_owned(),
+        false => format!("DAB+ block, {} MHz", number(mhz(dab.bandwidth.value()), 3)),
+    };
     figure.text(middle, top + 20.0, Anchor::Middle, INK, &block);
 
     let channel = pocsag.frequency.value();
@@ -84,7 +90,11 @@ pub fn spectrum(entry: &Entry) -> Result<String, PhysicsError>
     let text = format!("{} dBc", number(reading, 2));
     plot.mark(&mut figure, (mhz(channel), reading), ORANGE, (-10.0, -8.0), &text);
     let at = (plot.horizontal(mhz(channel)) - 8.0, plot.vertical(0.0) + 20.0);
-    let text = format!("POCSAG, {} MHz", number(mhz(channel), 3));
+    let text = match narrow
+    {
+        true => "POCSAG".to_owned(),
+        false => format!("POCSAG, {} MHz", number(mhz(channel), 3)),
+    };
     figure.text(at.0, at.1, Anchor::End, INK, &text);
     plot.finish(&mut figure);
     let rejection_text = match selectivity.points().last()
