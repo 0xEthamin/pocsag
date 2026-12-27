@@ -5,7 +5,7 @@ use physics::{Contour, Limit, Protection, Reach, Study};
 use crate::entry::{Entry, distance, reach};
 use crate::error::FigureError;
 use crate::notes::{self, Rule, mechanism, number};
-use crate::svg::{Anchor, Figure, INK, Item, Key, MUTED, WIDTH};
+use crate::svg::{Anchor, BLUE, Figure, GREY, INK, Item, Key, MUTED, RED, WIDTH};
 
 /// Left end of the bars.
 const LEFT: f64 = 250.0;
@@ -16,7 +16,16 @@ const LENGTH: f64 = WIDTH - LEFT - 100.0;
 /// Thickness of a bar.
 const THICKNESS: f64 = 16.0;
 
-/// Colours of a comparison.
+/// Shades of the legend, from the lightest to the darkest.
+const GREYS: [&str; 3] = ["#bdbdbd", GREY, "#333333"];
+
+/// Shades of the interference.
+const REDS: [&str; 3] = ["#eb8a96", RED, "#75010f"];
+
+/// Shades of blocking.
+const BLUES: [&str; 3] = ["#a4c7f0", BLUE, "#1f4f8a"];
+
+/// Shades of a comparison. The colour gives the criterion, the shade the study.
 #[derive(Clone, Copy, Debug)]
 pub enum Palette
 {
@@ -28,19 +37,20 @@ pub enum Palette
 
 impl Palette
 {
-    /// Returns the colours, one per study.
-    fn colours(self) -> [&'static str; 3]
+    /// Picks one shade per study.
+    fn pick(self, shades: [&'static str; 3]) -> [&'static str; 3]
     {
+        let [light, middle, dark] = shades;
         match self
         {
-            Self::Ordered => ["#84b9f3", "#257de0", "#0e3d7e"],
-            Self::Distinct => ["#257de0", "#008a17", "#f47230"],
+            Self::Ordered => [light, middle, dark],
+            Self::Distinct => [middle, dark, light],
         }
     }
 }
 
-/// Group of bars: criterion, condition and distance.
-type Group<'a> = (&'a str, &'a str, fn(&Protection) -> Limit);
+/// Group of bars: criterion, condition, shades and distance.
+type Group<'a> = (&'a str, &'a str, [&'static str; 3], fn(&Protection) -> Limit);
 
 /// Inputs that a list of assumptions states for each study.
 const STATED: [&str; 3] = ["conducted power", "selectivity", "blocking level"];
@@ -107,9 +117,9 @@ pub fn comparison
     palette: Palette,
 ) -> Result<String, FigureError>
 {
-    let colours = palette.colours();
+    let greys = palette.pick(GREYS);
     let common = entries.first().ok_or(FigureError::StudyCount(0))?;
-    if entries.len() > colours.len()
+    if entries.len() > greys.len()
     {
         return Err(FigureError::StudyCount(entries.len()));
     }
@@ -125,8 +135,8 @@ pub fn comparison
     );
     let items: Vec<Item> = entries
         .iter()
-        .zip(colours)
-        .map(|(entry, colour)| (Key::Fill(1.0), colour, entry.name.as_str()))
+        .zip(greys)
+        .map(|(entry, grey)| (Key::Fill(1.0), grey, entry.name.as_str()))
         .collect();
     figure.legend(&items);
 
@@ -138,30 +148,36 @@ pub fn comparison
     let groups: &[Group] = match by_noise
     {
         true => &[
-            (&required, "any C, both sides", |protection| protection.interference.away),
-            ("Blocking level", "any C, both sides", |protection| protection.blocking),
+            (&required, "any C, both sides", REDS, |protection| protection.interference.away),
+            ("Blocking level", "any C, both sides", BLUES, |protection| protection.blocking),
         ],
         false => &[
-            (&required, "C computed, POCSAG side", |protection| protection.interference.towards),
-            (&required, "C computed, opposite side", |protection| protection.interference.away),
-            ("Blocking level", "any C, both sides", |protection| protection.blocking),
-            (&required, &edge_case, |protection| protection.edge),
+            (&required, "C computed, POCSAG side", REDS, |protection|
+            {
+                protection.interference.towards
+            }),
+            (&required, "C computed, opposite side", REDS, |protection|
+            {
+                protection.interference.away
+            }),
+            ("Blocking level", "any C, both sides", BLUES, |protection| protection.blocking),
+            (&required, &edge_case, REDS, |protection| protection.edge),
         ],
     };
     let protections: Vec<_> = entries.iter().map(|entry| entry.model.protection()).collect();
     let longest = groups
         .iter()
-        .flat_map(|(_, _, limit)| protections.iter().map(limit))
+        .flat_map(|(_, _, _, limit)| protections.iter().map(limit))
         .filter_map(distance)
         .fold(1.0, f64::max);
 
     figure.y += 12.0;
-    for (criterion, condition, limit) in groups
+    for (criterion, condition, shades, limit) in groups
     {
         let top = figure.y;
         figure.text(LEFT - 12.0, top + 12.0, Anchor::End, INK, criterion);
         figure.text(LEFT - 12.0, top + 28.0, Anchor::End, MUTED, condition);
-        for (limit, colour) in protections.iter().map(limit).zip(colours)
+        for (limit, colour) in protections.iter().map(limit).zip(palette.pick(*shades))
         {
             // A pale bar of full length stands for a distance beyond the range.
             let (length, opacity) = match limit.contour

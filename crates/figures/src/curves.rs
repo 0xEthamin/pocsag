@@ -6,7 +6,7 @@ use crate::entry::{Entry, distance, reach};
 use crate::error::FigureError;
 use crate::notes::{self, Rule};
 use crate::plot::{Axis, Plot};
-use crate::svg::{AQUA, BLUE, Figure, INK, Item, Key, MUTED, ORANGE, Style, VIOLET};
+use crate::svg::{BLUE, Figure, GREY, INK, Item, Key, MUTED, RED, Style};
 
 /// Points of a curve.
 const POINTS: u16 = 240;
@@ -100,8 +100,8 @@ pub fn levels(entry: &Entry, style: Style) -> Result<String, FigureError>
     let items: [Item; 6] =
     [
         (SOLID, BLUE, "Received DAB+ power"),
-        (SOLID, ORANGE, "Total interference I"),
-        (SOLID, AQUA, "Selectivity part of I"),
+        (SOLID, RED, "Total interference I"),
+        (SOLID, GREY, "Selectivity part of I"),
         (SOLID, INK, "Wanted signal C"),
         (DASHED, INK, &allowed_name),
         (DASHED, MUTED, "Receiver thresholds"),
@@ -114,8 +114,8 @@ pub fn levels(entry: &Entry, style: Style) -> Result<String, FigureError>
     plot.threshold(&mut figure, blocking, &format!("Blocking {} dBm", notes::number(blocking, 2)));
     let name = format!("Sensitivity {} dBm", notes::number(sensitivity, 2));
     plot.threshold(&mut figure, sensitivity, &name);
-    plot.curve(&mut figure, &selectivity, AQUA, false, "Selectivity part of I");
-    plot.curve(&mut figure, &interference, ORANGE, false, "Total I");
+    plot.curve(&mut figure, &selectivity, GREY, false, "Selectivity part of I");
+    plot.curve(&mut figure, &interference, RED, false, "Total I");
     plot.curve(&mut figure, &allowed, INK, true, &allowed_name);
     plot.curve(&mut figure, &wanted, INK, false, "Wanted signal C");
     plot.curve(&mut figure, &dab, BLUE, false, "DAB+ power");
@@ -128,7 +128,7 @@ pub fn levels(entry: &Entry, style: Style) -> Result<String, FigureError>
         let level = entry.model.on_axis(Side::Towards, Metres::new(x)?, Case::Geometry);
         let text = format!("{}: {}, POCSAG side", rule.equality(), reach(near));
         let at = (x, level.interference.value());
-        plot.mark(&mut figure, at, ORANGE, (10.0, -52.0), &text);
+        plot.mark(&mut figure, at, RED, (10.0, -52.0), &text);
     }
     if let Some(x) = distance(protection.blocking).filter(shown)
     {
@@ -184,19 +184,19 @@ pub fn ratios(entry: &Entry, style: Style) -> Result<String, FigureError>
     );
     figure.legend(&[
         (SOLID, INK, "Towards the POCSAG transmitter"),
-        (SOLID, VIOLET, "Opposite side"),
+        (SOLID, RED, "Opposite side"),
         (DASHED, MUTED, "Required C/I"),
     ]);
     let (first, last) = range(entry)?;
     let y = axis("C/I (dB)", &[&towards, &away], &[required], 20.0);
     let mut plot = Plot::new(&mut figure, Axis::distance(DISTANCE, first, last), y);
     plot.threshold(&mut figure, required, &format!("Required C/I {ratio} dB"));
-    plot.curve(&mut figure, &away, VIOLET, false, "Opposite side");
+    plot.curve(&mut figure, &away, RED, false, "Opposite side");
     plot.curve(&mut figure, &towards, INK, false, "Towards POCSAG");
     let marks =
     [
         (limits.towards, INK, (-10.0, -8.0), "POCSAG side"),
-        (limits.away, VIOLET, (8.0, 18.0), "opposite side"),
+        (limits.away, RED, (8.0, 18.0), "opposite side"),
     ];
     for (limit, colour, shift, side) in marks
     {
@@ -232,15 +232,15 @@ fn noise_ratio(entry: &Entry, highest: f64, style: Style) -> Result<String, Figu
         "I is the total interference: unwanted emissions plus the selectivity part. It does not \
          depend on C. Blocking is a separate criterion and is not shown.",
     );
-    figure.legend(&[(SOLID, ORANGE, "I/N, both sides"), (DASHED, MUTED, "Highest I/N")]);
+    figure.legend(&[(SOLID, RED, "I/N, both sides"), (DASHED, MUTED, "Highest I/N")]);
     let (first, last) = range(entry)?;
     let y = axis("I/N (dB)", &[&ratio], &[highest], 20.0);
     let mut plot = Plot::new(&mut figure, Axis::distance(DISTANCE, first, last), y);
     plot.threshold(&mut figure, highest, &format!("Highest I/N {} dB", notes::number(highest, 2)));
-    plot.curve(&mut figure, &ratio, ORANGE, false, "I/N");
+    plot.curve(&mut figure, &ratio, RED, false, "I/N");
     if let Some(x) = distance(limit).filter(|x| (first..=last).contains(x))
     {
-        plot.mark(&mut figure, (x, highest), ORANGE, (8.0, -8.0), &reach(limit));
+        plot.mark(&mut figure, (x, highest), RED, (8.0, -8.0), &reach(limit));
     }
     plot.finish(&mut figure);
     let limits = [("the I/N distance", limit)];
@@ -291,7 +291,7 @@ pub fn case_study(entry: &Entry) -> Result<String, FigureError>
     );
     figure.legend(&[
         (SOLID, INK, "Wanted signal C"),
-        (SOLID, ORANGE, "Unwanted emissions in the channel"),
+        (SOLID, RED, "Unwanted emissions in the channel"),
         (DASHED, MUTED, "Receiver sensitivity"),
     ]);
     let (first, last) = range(entry)?;
@@ -299,13 +299,13 @@ pub fn case_study(entry: &Entry) -> Result<String, FigureError>
     let mut plot = Plot::new(&mut figure, Axis::distance(DISTANCE, first, last), y);
     let name = format!("Sensitivity {} dBm", notes::number(sensitivity, 2));
     plot.threshold(&mut figure, sensitivity, &name);
-    plot.curve(&mut figure, &unwanted, ORANGE, false, "Unwanted emissions");
+    plot.curve(&mut figure, &unwanted, RED, false, "Unwanted emissions");
     plot.curve(&mut figure, &wanted, INK, false, "Wanted signal C");
     if let Some(x) = distance(limit).filter(|x| (first..=last).contains(x))
     {
         let level = entry.model.on_axis(Side::Towards, Metres::new(x)?, Case::Geometry);
         let text = format!("C/I = {ratio} dB: {}", reach(limit));
-        plot.mark(&mut figure, (x, level.unwanted.value()), ORANGE, (8.0, -10.0), &text);
+        plot.mark(&mut figure, (x, level.unwanted.value()), RED, (8.0, -10.0), &text);
     }
     plot.finish(&mut figure);
     let marked =
@@ -424,11 +424,11 @@ mod tests
                 crate::spectrum(&entry, style).unwrap()];
             for text in figures
             {
-                for absent in [BLUE, ORANGE, VIOLET, AQUA, "Assumptions", "Validity"]
+                for absent in ["Assumptions", "Validity"]
                 {
                     assert!(!text.contains(absent), "{absent}");
                 }
-                assert!(text.contains("#d0021b") && text.contains("</svg>"));
+                assert!(text.contains(RED) && text.contains("</svg>"));
             }
         }
         // Both show the same distance.

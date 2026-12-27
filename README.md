@@ -44,7 +44,7 @@ CI publishes the image for x86-64 Linux as `ghcr.io/0xethamin/pocsag`:
 
 | Tag | Content |
 |---|---|
-| `latest`, `1.1.0` | A release |
+| `latest`, `1.1.1` | A release |
 | `main` | Last commit of `main` that passed every check |
 | `sha-1a2b3c4` | One commit |
 

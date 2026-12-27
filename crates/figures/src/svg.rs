@@ -28,16 +28,14 @@ pub(crate) const MUTED: &str = "#666666";
 pub(crate) const GRID: &str = "#e4e4e4";
 
 /// Colour of the received DAB+ power and of blocking.
-pub(crate) const BLUE: &str = "#257de0";
+pub(crate) const BLUE: &str = "#4a90e2";
 
-/// Colour of the unwanted emissions and of the total interference.
-pub(crate) const ORANGE: &str = "#f47230";
-
-/// Colour of the side opposite to the POCSAG transmitter.
-pub(crate) const VIOLET: &str = "#6a4ce2";
+/// Colour of the unwanted emissions, of the total interference and of the side
+/// opposite to the POCSAG transmitter.
+pub(crate) const RED: &str = "#d0021b";
 
 /// Colour of the selectivity term.
-pub(crate) const AQUA: &str = "#00b894";
+pub(crate) const GREY: &str = "#757575";
 
 /// Appends `text` to `out` with the XML special characters escaped. A question
 /// mark replaces the characters that XML 1.0 forbids.
@@ -88,9 +86,9 @@ pub(crate) type Item<'a> = (Key, &'a str, &'a str);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Style
 {
-    /// Whole document: title, assumptions, validity flags, colours of the report.
+    /// Whole document: title, assumptions, validity flags.
     Report,
-    /// Drawing alone, in the colours of the page, which shows the texts elsewhere.
+    /// Drawing alone, for the page, which shows the texts elsewhere.
     Screen,
     /// Same as [`Style::Screen`], for half the width of a screen.
     HalfScreen,
@@ -104,13 +102,6 @@ impl Style
         if self == Self::HalfScreen { NARROW } else { WIDTH }
     }
 }
-
-/// Colours of the page, in place of those of the report.
-const SCREEN: [(&str, &str); 4] =
-    [(BLUE, ON_SCREEN.0), (ORANGE, ON_SCREEN.1), (VIOLET, ON_SCREEN.1), (AQUA, "#757575")];
-
-/// Colours of blocking and of the interference in the page.
-pub(crate) const ON_SCREEN: (&str, &str) = ("#4a90e2", "#d0021b");
 
 /// Figure under construction. `y` is the bottom of what it holds.
 pub(crate) struct Figure
@@ -328,10 +319,7 @@ impl Figure
         );
         escape_into(&self.title, &mut out);
         out.push_str("</title>\n");
-        let body = SCREEN
-            .iter()
-            .fold(self.body, |body, (report, screen)| body.replace(report, screen));
-        out.push_str(&body);
+        out.push_str(&self.body);
         out.push_str("</svg>\n");
         out
     }

@@ -8,7 +8,7 @@ use physics::{PhysicsError, Position};
 use crate::entry::Entry;
 use crate::error::FigureError;
 use crate::notes::{self, Rule, mechanism, number};
-use crate::svg::{AQUA, Anchor, BLUE, Figure, INK, Item, Key, MUTED, ON_SCREEN, ORANGE, WIDTH};
+use crate::svg::{Anchor, BLUE, Figure, INK, Item, Key, MUTED, RED, WIDTH};
 
 /// Side of a cell on the image, in metres.
 const CELL: f64 = 25.0;
@@ -98,6 +98,28 @@ impl Zone
             Self::Blocking => (true, false),
             Self::Interference => (false, true),
             Self::Both => (true, true),
+        }
+    }
+
+    /// Returns the colour and the opacity of the zone.
+    fn look(self) -> (&'static str, f64)
+    {
+        match self
+        {
+            Self::Blocking => (BLUE, 0.4),
+            Self::Interference => (RED, 0.2),
+            Self::Both => (RED, 0.5),
+        }
+    }
+
+    /// Returns the text of the zone in a legend.
+    fn name(self) -> &'static str
+    {
+        match self
+        {
+            Self::Blocking => "Blocking only",
+            Self::Interference => "Interference only",
+            Self::Both => "Blocking and interference",
         }
     }
 }
@@ -475,36 +497,32 @@ impl<'a> ExclusionMap<'a>
             &format!("{}: exclusion area on the map of Metz, {condition}", self.entry.name),
             &self.summary(&areas),
         );
-        let zones =
-        [
-            (Mechanism::Blocking, BLUE, areas.blocking_limits),
-            (Mechanism::UnwantedEmissions, ORANGE, areas.emissions_limit),
-            (Mechanism::Selectivity, AQUA, areas.selectivity_limits),
-        ];
-        let zones = zones.into_iter().filter(|(_, _, area)| *area > 0.0);
-        let label = |zone| format!("Limited by {}", mechanism(Some(zone)));
-        let names: Vec<_> = zones.map(|(zone, colour, _)| (zone, colour, label(zone))).collect();
+        let zones = self.zones();
         let blocking = number(self.entry.study.receiver.blocking.level.value(), 2);
         let ratio_line = format!("{}{level}", rule.equality());
         let blocking_line = format!("DAB+ power = {blocking} dBm");
-        let mut items: Vec<Item> = Vec::with_capacity(names.len() + 2);
-        for (_, colour, name) in &names
+        let mut items: Vec<Item> = Vec::with_capacity(zones.len() + 2);
+        for zone in &zones
         {
-            items.push((Key::Fill(0.35), *colour, name.as_str()));
+            let (colour, opacity) = zone.look();
+            items.push((Key::Fill(opacity), colour, zone.name()));
         }
-        items.push((Key::Line { dashed: false }, ORANGE, &ratio_line));
+        items.push((Key::Line { dashed: false }, RED, &ratio_line));
         items.push((Key::Line { dashed: false }, BLUE, &blocking_line));
         figure.legend(&items);
 
         let view = View { top: figure.y + 8.0, ..self.view()? };
         self.background(&mut figure, &view);
-        for (zone, colour, _) in &names
+        for zone in &zones
         {
-            let data = self.cells(&view, |cell| cell.exclusion() == Some(*zone))?;
-            figure.push(&format!("<path d=\"{data}\" fill=\"{colour}\" fill-opacity=\"0.35\"/>"));
+            let data = self.cells(&view, |cell| zone.holds(cell))?;
+            let (colour, opacity) = zone.look();
+            figure.push(&format!(
+                "<path d=\"{data}\" fill=\"{colour}\" fill-opacity=\"{opacity}\"/>",
+            ));
         }
         figure.path(&self.contour(&view, |cell| cell.blocking_margin.value())?, BLUE, false);
-        figure.path(&self.contour(&view, |cell| cell.interference_margin.value())?, ORANGE, false);
+        figure.path(&self.contour(&view, |cell| cell.interference_margin.value())?, RED, false);
         self.sites(&mut figure, &view)?;
         self.scale(&mut figure, &view)?;
         figure.y = view.top + view.height * view.scale;
@@ -534,8 +552,8 @@ impl<'a> ExclusionMap<'a>
         Zone::ALL.into_iter().filter(present).collect()
     }
 
-    /// Draws the zones and the limits of the criteria alone, in the colours of
-    /// the page, as an SVG that covers the map and states its corners.
+    /// Draws the zones and the limits of the criteria alone, as an SVG that
+    /// covers the map and states its corners.
     ///
     /// # Errors
     ///
@@ -550,24 +568,18 @@ impl<'a> ExclusionMap<'a>
             "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {width} {height}\" \
              data-bounds=\"[[{south},{west}],[{north},{east}]]\">",
         );
-        let (blocking, interference) = ON_SCREEN;
         for zone in Zone::ALL
         {
             let data = self.cells(&view, |cell| zone.holds(cell))?;
-            let (colour, opacity) = match zone
-            {
-                Zone::Blocking => (blocking, 0.4),
-                Zone::Interference => (interference, 0.2),
-                Zone::Both => (interference, 0.5),
-            };
+            let (colour, opacity) = zone.look();
             text.push_str(&format!(
                 "<path d=\"{data}\" fill=\"{colour}\" fill-opacity=\"{opacity}\"/>",
             ));
         }
         let limits =
         [
-            (self.contour(&view, |cell| cell.blocking_margin.value())?, blocking),
-            (self.contour(&view, |cell| cell.interference_margin.value())?, interference),
+            (self.contour(&view, |cell| cell.blocking_margin.value())?, BLUE),
+            (self.contour(&view, |cell| cell.interference_margin.value())?, RED),
         ];
         for (data, colour) in limits
         {
@@ -618,7 +630,7 @@ impl<'a> ExclusionMap<'a>
             view.top, size.0, size.1, view.x0, view.y0, view.width, view.height,
             self.image.width, self.image.height,
         ));
-        figure.rectangle(MARGIN, view.top, size, "#ffffff", 0.4);
+        figure.rectangle(MARGIN, view.top, size, "#ffffff", 0.2);
     }
 
     /// Marks the two transmitters.
@@ -673,7 +685,7 @@ impl<'a> ExclusionMap<'a>
                 number(entry.study.dab.vertical_attenuation.value(), 1),
             ),
             format!(
-                "Cells of {} m. The colour gives the criterion with the lowest margin.",
+                "Cells of {} m. The colour gives the criteria that fail.",
                 self.cell,
             ),
         ];
@@ -830,6 +842,27 @@ mod tests
     fn at_the_edge_of_coverage_the_interference_reaches_past_blocking()
     {
         with_map(Case::Edge, |map| assert_eq!(map.zones(), [Zone::Interference, Zone::Both]));
+    }
+
+    #[test]
+    fn the_report_and_the_page_colour_the_same_zones()
+    {
+        for case in [Case::Geometry, Case::Edge]
+        {
+            with_map(case, |map|
+            {
+                let (report, page) = (map.draw().unwrap(), map.overlay().unwrap());
+                for zone in Zone::ALL
+                {
+                    let (colour, opacity) = zone.look();
+                    let fill = format!("Z\" fill=\"{colour}\" fill-opacity=\"{opacity}\"");
+                    let present = map.zones().contains(&zone);
+                    assert_eq!(report.contains(&fill), present, "{zone:?}");
+                    assert_eq!(page.contains(&fill), present, "{zone:?}");
+                    assert_eq!(report.contains(zone.name()), present, "{zone:?}");
+                }
+            });
+        }
     }
 
     #[test]

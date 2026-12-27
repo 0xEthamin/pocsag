@@ -5,7 +5,7 @@ use physics::{Hertz, PhysicsError};
 use crate::entry::Entry;
 use crate::notes::{self, number};
 use crate::plot::{Axis, Plot};
-use crate::svg::{AQUA, Anchor, BLUE, Figure, INK, Key, ORANGE, Style};
+use crate::svg::{Anchor, BLUE, Figure, GREY, INK, Key, RED, Style};
 
 /// Smallest half width of the figure around the block centre, in Hz.
 const HALF_SPAN: f64 = 2.5e6;
@@ -43,8 +43,8 @@ pub fn spectrum(entry: &Entry, style: Style) -> Result<String, PhysicsError>
          reaches the receiver through its finite rejection.",
     );
     figure.legend(&[
-        (Key::Line { dashed: false }, ORANGE, "DAB+ emission mask"),
-        (Key::Line { dashed: false }, AQUA, "Receiver response"),
+        (Key::Line { dashed: false }, RED, "DAB+ emission mask"),
+        (Key::Line { dashed: false }, GREY, "Receiver response"),
         (Key::Fill(0.15), BLUE, "Occupied DAB+ block"),
     ]);
     let mhz = |hertz: f64| hertz / 1e6;
@@ -83,12 +83,12 @@ pub fn spectrum(entry: &Entry, style: Style) -> Result<String, PhysicsError>
         true => format!("S = {} dB", number(rejection, 2)),
         false => format!("S, {} dB on the block", number(rejection, 2)),
     };
-    plot.curve(&mut figure, &response, AQUA, false, &name);
+    plot.curve(&mut figure, &response, GREY, false, &name);
     let (below, above): (Vec<_>, Vec<_>) = mask.iter().partition(|(x, _)| *x < mhz(centre));
-    plot.curve(&mut figure, &below, ORANGE, false, "");
-    plot.curve(&mut figure, &above, ORANGE, false, "DAB+ mask");
+    plot.curve(&mut figure, &below, RED, false, "");
+    plot.curve(&mut figure, &above, RED, false, "DAB+ mask");
     let text = format!("{} dBc", number(reading, 2));
-    plot.mark(&mut figure, (mhz(channel), reading), ORANGE, (10.0, 18.0), &text);
+    plot.mark(&mut figure, (mhz(channel), reading), RED, (10.0, 18.0), &text);
     let at = (plot.horizontal(mhz(channel)) - 8.0, plot.vertical(0.0) + 20.0);
     let text = match narrow
     {

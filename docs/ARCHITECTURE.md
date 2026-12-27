@@ -44,7 +44,7 @@ Strict means 100 % line coverage and no surviving mutant.
 - "Coverage edge" replaces the wanted signal computed for Metz by the level at the
   edge of coverage. The key figures and the map change together, under a warning.
 - Blue is blocking, red is interference, alone or with blocking. The figures of
-  the report keep blue and orange.
+  the report use the same colours.
 
 ### Rendering: client side (CSR)
 
@@ -111,8 +111,8 @@ file, so the published image is the tested one.
 the report shows the curves of the tool. A JavaScript library would need a
 second implementation for the report. A figure of the report states its
 assumptions and, in a separate block, the validity flags of the model.
-`figures::Style` chooses between this document and the drawing alone, in the
-colours of the page and at the full or half width of the screen.
+`figures::Style` chooses between this document and the drawing alone, at the
+full or half width of the screen. Both have the same colours.
 
 `rsvg-convert` converts the files for LaTeX. It stores the background of a map
 without compression (21 MB), which Ghostscript reduces to 2 MB:
