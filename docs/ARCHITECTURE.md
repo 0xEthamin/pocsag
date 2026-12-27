@@ -90,8 +90,8 @@ overwrites the values that check it.
 
 | Test | Place |
 |---|---|
-| Case study, tolerance 0.1 dB and 1 m | `crates/physics/tests/case_study.rs`, to be written with the core |
-| Three scenarios against the oracle, same tolerance | `crates/scenarios/tests/reference.rs` |
+| Case study, tolerance 0.1 dB and 1 m | `crates/physics/tests/case_study.rs` |
+| Three scenarios against the oracle, within its rounding (0.01 dB, 0.01 m) | `crates/scenarios/tests/reference.rs` |
 | Unit and property tests | next to the code |
 
 `reference.rs` runs `tools/oracle/case_study.py` in a temporary directory and
@@ -106,8 +106,8 @@ reads its CSV tables. No copy of the values can go stale. The tests need
 | `serde` 1, `toml` 1 | scenario files |
 | Leaflet 1.9.4 (JavaScript, vendored) | map |
 
-`Cargo.lock` fixes the exact versions. `web-sys` (file loading) and `proptest`
-(property tests) join when the code needs them.
+`Cargo.lock` fixes the exact versions. `web-sys` (file loading) joins when the
+code needs it. Property tests sweep fixed ranges and need no crate.
 
 `deny.toml` ignores RUSTSEC-2024-0436: `paste`, used by leptos at build time,
 is unmaintained and has no known flaw.

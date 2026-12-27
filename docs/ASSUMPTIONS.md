@@ -46,6 +46,10 @@ Horizontal pattern (CS slide 7), attenuation in dB, stored positive:
 | 180 | 0.6 | 1.4 | 2.6 | 4.0 | 5.6 | 7.0 | 8.1 | 8.6 | 8.7 |
 | 270 | 8.7 | 8.7 | 8.5 | 7.9 | 6.9 | 5.4 | 3.9 | 2.5 | 1.4 |
 
+**Assumptions** on this table: azimuth 0 is true north (the slide draws the
+azimuths clockwise and does not name the north). Between two azimuths, the
+attenuation is interpolated linearly in dB.
+
 ## POCSAG system
 
 | Parameter | Value | Unit | Source or justification |
@@ -58,8 +62,8 @@ Horizontal pattern (CS slide 7), attenuation in dB, stored positive:
 | Receive antenna gain, losses | 0 | dBi | **Assumption**: implicit in CS slides 11 to 13 |
 | Adjacent channel selectivity, ACS | 70 | dB | EN300224 clause 8.2.6.3, table 9: 25 kHz spacing, normal conditions, wanted signal at -107 dBm |
 | Equivalent filter rejection S | 78 | dB | ACS plus the required C/I (derivation in `MODEL.md`). **Assumption**: flat from 25 kHz to the far edge of the DAB+ block. Kept for the second receiver |
-| Blocking level, baseline receiver | -37 | dBm | EN300224 clause 8.2.12.3: 70 dB above a wanted signal at -107 dBm, unmodulated carrier at +/-1 MHz |
-| Blocking level, second receiver | -23 | dBm | EN300113 clause 8.9.3: unmodulated carrier from 1 MHz to 10 MHz, wanted signal at -107 dBm |
+| Blocking level, baseline receiver | -37 | dBm | EN300224 clause 8.2.12.3: 70 dB above a wanted signal at -107 dBm, unmodulated carrier at +/-1 MHz within 10 % (clause 8.2.12.2) |
+| Blocking level, second receiver | -23 | dBm | EN300113 clause 8.9.3: unmodulated carrier from 1 MHz to 10 MHz (clause 8.9.2), wanted signal at -107 dBm |
 
 Reserves on the receiver figures:
 

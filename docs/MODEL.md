@@ -1,6 +1,6 @@
 # Physical model
 
-Status: model choices fixed, implementation to come.
+Status: model choices fixed, implemented in `crates/physics`.
 
 Conventions: powers in dBm, gains in dBi, attenuations in dB counted positive
 and subtracted, `log` in base 10. The sign `(+)` is a power sum done in linear
@@ -39,7 +39,9 @@ it. With M(df) the mask level in dBm per 4 kHz at the antenna port:
 
 The mask is interpolated linearly in dB between its points and read at the
 channel centre. Integrating it over the 25 kHz gives 64.51 dB of adjacent
-channel leakage ratio (ACLR) instead of 64.52 dB. The mask is a limit: a real
+channel leakage ratio (ACLR) instead of 64.52 dB. The tool flags the study when
+this gap exceeds 0.1 dB, the tolerance of the case study, or when the channel
+leaves the mask: a 200 kHz channel gives 6.8 dB. The mask is a limit: a real
 transmitter may radiate less.
 
 ### 2. Adjacent channel selectivity
@@ -75,6 +77,9 @@ point:
 - proportional limit: `P_dab <= C + (P_blk - W)`. For the baseline receiver
   this is `P_dab <= C + 70 dB`, the same condition as `C - I_sel >= R`. It is
   thus already covered by mechanism 2 and must not be added to it.
+
+The tool flags the study when the offset between the two centre frequencies is
+outside the range of the blocking test (`ASSUMPTIONS.md`).
 
 ### Which mechanism limits
 
@@ -135,4 +140,4 @@ with E the EIRP concerned and P_max the maximum level (-115 dBm or P_blk).
 
 **Exclusion area.** Set of points where at least one criterion fails, with the
 criterion that fails at each point. On the map the pattern attenuation applies
-to the DAB+ link.
+to the DAB+ link, interpolated linearly in dB between two azimuths.

@@ -46,7 +46,32 @@ so the tool computes an in-band EIRP of 4.63 dBm instead of 4.61 dBm. The
 0.02 dB difference moves the C/I = 0 dB point by less than 1 m and stays
 within the test tolerance.
 
+### Sensitivity distance
+
+The rounding has a larger effect further away. The unwanted emissions reach
+-111 dBm at 2876.4 m with the rounded level of slide 11 and at 2879.6 m with the
+interpolated level. `case_study.rs` checks the 2876.4 m within 1 m with the
+input of slide 11, and checks the 3.2 m difference separately.
+
 ## Test coverage
 
-To be completed when the implementation exists: golden tests, property
-tests, line coverage and mutation testing results.
+| Check | Place |
+|---|---|
+| Case study, tolerance 0.1 dB and 1 m | `crates/physics/tests/case_study.rs` |
+| Each column of the three scenarios, of eight variants of the first and of the distance curves, against the oracle | `crates/scenarios/tests/reference.rs` |
+| Distances of the numerical solver against the closed forms of `MODEL.md`, at three powers | `crates/physics/src/protection.rs` |
+| Exclusion area of the map against the contours of the line of sites, 40 401 cells | `crates/physics/src/grid.rs` |
+| Loss, mask and margins monotonic over sweeps of distance and offset | next to the code |
+
+The oracle writes values rounded to two decimals (four in `reference.csv`). The
+tests require the tool to match them within 0.01 (0.0001), so both programs
+agree beyond the tolerance of the case study. A column without counterpart in
+the tool fails the test. Four rows of `reference.csv` are context for the report
+and are not compared: the two block edges, the ERP and the thermal noise.
+
+The oracle has no map and no antenna pattern table. The pattern test compares
+the code with the 36 values of `ASSUMPTIONS.md`. Between two azimuths the tool
+interpolates linearly in dB.
+
+Line coverage of `physics` and `scenarios` is 100 %. `cargo mutants` leaves no
+surviving mutant.
