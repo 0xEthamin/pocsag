@@ -19,8 +19,9 @@ pub mod tables;
 
 pub use bars::{Palette, comparison};
 pub use curves::{case_study, levels, ratios};
-pub use entry::Entry;
+pub use entry::{Entry, reach};
 pub use error::FigureError;
 pub use map::{Basemap, ExclusionMap, METZ};
+pub use notes::{mechanism, number, point_flags, study_flags};
 pub use spectrum::spectrum;
 pub use svg::escape_into;

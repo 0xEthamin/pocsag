@@ -1,0 +1,2 @@
+* text=auto
+crates/export/tests/golden/*.csv -text

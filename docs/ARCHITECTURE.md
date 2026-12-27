@@ -69,14 +69,29 @@ done
 ### Exclusion map: Leaflet over IGN backgrounds
 
 - `crates/web/assets/site-map.js` wraps Leaflet in a `<site-map>` element. The
-  Rust code sets its attributes and calls no JavaScript.
+  Rust code sets its attributes and listens to its `change` event, and calls no
+  JavaScript.
 - Two images of Metz (map and aerial view, about 14 km by 9 km) are part of the
   page and need no network. IGN tiles cover them when the browser is online.
-- `physics` computes the limiting mechanism at each point. The page draws the
-  areas over the background. The exporter draws them over the same image.
+- Leaflet only places the sites: the user drags a marker or types its position.
+  `figures` draws the exclusion map as SVG over the same image, for the page and
+  for the report. The sites must lie inside the image.
 - `tools/basemap/fetch.py` downloads the images again. Changing their corners
   requires the same change in `site-map.js` and in `crates/figures/src/map.rs`.
 - Leaflet 1.9.4 is copied in `crates/web/vendor/leaflet`, with its licence.
+
+### Scenario files: TOML in the units of the page
+
+- A file holds a title and one to three studies, with the units in the names of
+  the fields. `scenarios/` holds the three scenarios of the report, and the page
+  embeds them. A test compares them with the studies that the exporter computes.
+- `scenarios::input` validates a file and the forms with the same code. An error
+  names its field. `physics` receives no input before this validation.
+- A file has at most 64 KiB, and a curve at most 32 points. The page checks the
+  size of a file before it reads it. An unknown field is an error.
+- The page hides the results while an input is invalid, so a number on the
+  screen always matches the fields.
+- `figures` escapes the names and titles, which reach the page inside SVG text.
 
 ### Exporter
 
@@ -104,24 +119,27 @@ repository and an output that is a symbolic link. The maps refer to `plan.jpg`, 
 | Test | Place |
 |---|---|
 | Case study, tolerance 0.1 dB and 1 m | `crates/physics/tests/case_study.rs` |
-| Three scenarios against the oracle, within its rounding (0.01 dB, 0.01 m) | `crates/scenarios/tests/reference.rs` |
+| Three scenarios and mitigations against the oracle, within its rounding (0.01 dB, 0.01 m) | `crates/scenarios/tests/reference.rs` |
 | Exported tables against the oracle | `crates/export/tests/oracle.rs` |
+| Exported tables, byte for byte against a copy | `crates/export/tests/golden.rs` |
 | Unit and property tests | next to the code |
 
 Both oracle tests run `tools/oracle/case_study.py` in a temporary directory and
-read its CSV tables. No copy of the values can go stale. The tests need
-`python3`.
+read its CSV tables. The tests need `python3`.
+
+`crates/export/tests/golden` holds the tables that the report quotes. A wanted
+change of a default replaces these files in the same commit.
 
 ## Dependencies
 
 | Dependency | Use |
 |---|---|
 | `leptos` 0.8, feature `csr` | user interface |
+| `web-sys`, `js-sys` 0.3, `wasm-bindgen` 0.2, `wasm-bindgen-futures` 0.4 | loading and saving files |
 | `serde` 1, `toml` 1 | scenario files |
 | Leaflet 1.9.4 (JavaScript, vendored) | map |
 
-`Cargo.lock` fixes the exact versions. `web-sys` (file loading) joins when the
-code needs it. Property tests sweep fixed ranges and need no crate.
+`Cargo.lock` fixes the exact versions. Property tests sweep fixed ranges and need no crate.
 
 `deny.toml` ignores RUSTSEC-2024-0436: `paste`, used by leptos at build time,
 is unmaintained and has no known flaw.

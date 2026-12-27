@@ -189,7 +189,7 @@ mod tests
             let position = layout.position(index % 201, index / 201).unwrap();
             let in_ratio = (position.east() - centre).hypot(position.north()) < radius;
             let in_blocking = position.east().hypot(position.north()) < blocking;
-            assert_eq!(cell.ratio_fails(), in_ratio, "{position:?}");
+            assert_eq!(cell.interference_fails(), in_ratio, "{position:?}");
             assert_eq!(cell.blocking_fails(), in_blocking, "{position:?}");
             assert_eq!(cell.exclusion().is_some(), in_ratio || in_blocking);
             match cell.exclusion()

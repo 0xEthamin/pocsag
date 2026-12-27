@@ -1,0 +1,63 @@
+# docs/ASSUMPTIONS.md gives the source of each value, or marks it as an assumption.
+title = "1. Reference case"
+
+[[study]]
+name = "S1 reference"
+
+[study.dab]
+centre_mhz = 174.928
+bandwidth_mhz = 1.536
+conducted_w = 1000.0
+gain_dbi = 9.15
+vertical_attenuation_db = 0.0
+axis_attenuation_db = 0.0
+# Every 10 degrees, clockwise from north.
+pattern_db = [
+    0.6, 0.2, 0.0, 0.1, 0.4, 0.8, 1.2, 1.6, 1.8,
+    1.9, 1.8, 1.5, 1.2, 0.8, 0.4, 0.2, 0.1, 0.2,
+    0.6, 1.4, 2.6, 4.0, 5.6, 7.0, 8.1, 8.6, 8.7,
+    8.7, 8.7, 8.5, 7.9, 6.9, 5.4, 3.9, 2.5, 1.4,
+]
+
+[study.mask]
+origin = "EN 302 077 case 1"
+reference_khz = 4.0
+# Offset in MHz, attenuation in dB below the conducted power (25 W to 1 kW).
+relative = [[0.77, 26.0], [0.97, 71.0], [1.75, 106.0], [3.0, 106.0]]
+# Offset in MHz, level in dBm at the antenna port (above 1 kW).
+absolute = [[0.77, 34.0], [0.97, -11.0], [1.75, -46.0], [3.0, -46.0]]
+
+[study.pocsag]
+frequency_mhz = 173.925
+bandwidth_khz = 25.0
+power_w = 20.0
+gain_dbi = 2.15
+
+[study.receiver]
+origin = "EN 300 224-1 base station limits, applied to a pager (assumption)"
+sensitivity_dbm = -111.0
+gain_dbi = 0.0
+# Offset in kHz, adjacent channel selectivity in dB.
+selectivity = [[25.0, 70.0]]
+blocking_dbm = -37.0
+blocking_from_mhz = 0.9
+blocking_to_mhz = 1.1
+
+[study.propagation]
+model = "log-distance"
+reference_m = 100.0
+exponent = 4.0
+
+[study.geometry]
+separation_km = 4.2
+dab = [49.1214, 6.1293]
+pocsag = [49.1133, 6.1862]
+# Receiver to inspect. No result of the report uses it.
+placement = "away"
+receiver_m = 1000.0
+receiver = [49.1174, 6.1578]
+
+[study.criterion]
+rule = "C/I"
+ratio_db = 8.0
+edge_wanted_dbm = -107.0

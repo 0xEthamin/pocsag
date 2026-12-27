@@ -1,0 +1,17 @@
+quantity,value,unit
+wavelength at 173.925 MHz,1.7237,m
+loss at 100 m,57.2550,dB
+slide 11 in-band EIRP recomputed,4.6088,dBm
+"in-band EIRP, unrounded mask",4.6280,dBm
+"ACLR in 25 kHz, centre value",64.5220,dB
+"ACLR in 25 kHz, integrated",64.5099,dB
+I at 100 m,-52.6462,dBm
+C at x = 100 m,-76.6061,dBm
+C/I = 0 dB near side,370.9408,m
+C/I = 0 dB far side,450.5199,m
+I = -111 dBm,2876.3678,m
+free space loss at 1 km,77.2550,dB
+log-distance loss at 1 km,97.2550,dB
+mask case 4 at offset,-79.2878,dBc
+mask case 1 at offset,-72.4808,dBc
+mask case 4 below case 1 at offset,6.8070,dB

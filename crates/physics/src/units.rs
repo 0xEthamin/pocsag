@@ -11,6 +11,9 @@ use crate::error::{PhysicsError, check};
 /// Largest magnitude of a level, a gain or a ratio, in dB.
 const MAX_DB: f64 = 1000.0;
 
+/// Thermal noise in 1 Hz at 290 K, in dBm, rounded as in the usual formula.
+const NOISE_DENSITY: f64 = -174.0;
+
 /// Ratio of two powers, in dB. Attenuations are positive.
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
 pub struct Db(f64);
@@ -129,6 +132,12 @@ impl Dbm
     pub fn value(self) -> f64
     {
         self.0
+    }
+
+    /// Returns the thermal noise power in `bandwidth` at 290 K.
+    pub(crate) fn thermal_noise(bandwidth: Hertz) -> Self
+    {
+        Self(NOISE_DENSITY + 10.0 * bandwidth.0.log10())
     }
 
     /// Checks the range again after additions.
@@ -335,6 +344,14 @@ mod tests
         assert!(power_sum(floor, [floor]).value().is_finite());
         let ceiling = Dbm::new(1000.0).unwrap();
         assert!(power_sum(ceiling, [ceiling]).value().is_finite());
+    }
+
+    #[test]
+    fn thermal_noise_grows_with_the_bandwidth()
+    {
+        let noise = |hertz| Dbm::thermal_noise(Hertz::new(hertz).unwrap()).value();
+        close(noise(1.0), -174.0);
+        close(noise(25e3), -130.020_599_913_3);
     }
 
     #[test]

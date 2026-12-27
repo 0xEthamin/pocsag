@@ -7,8 +7,10 @@ blocking.
 
 School project, EMC course, ISEP.
 
-**Status:** the computation core and the exporter of the report data work. The
-page only shows the two sites on a map of Metz.
+The page computes in the browser. It shows each term of the link budget, the
+protection distances with their validity flags, the plots and the exclusion map
+of Metz, and compares up to three studies. It loads and saves scenarios as
+[TOML files](scenarios).
 
 ## Run
 

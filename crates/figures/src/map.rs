@@ -7,7 +7,7 @@ use physics::{PhysicsError, Position};
 
 use crate::entry::Entry;
 use crate::error::FigureError;
-use crate::notes::{self, mechanism, number};
+use crate::notes::{self, Rule, mechanism, number};
 use crate::svg::{AQUA, Anchor, BLUE, Figure, INK, Item, Key, MUTED, ORANGE, WIDTH};
 
 /// Side of a cell, in metres.
@@ -56,14 +56,14 @@ pub(crate) struct Areas
     pub(crate) excluded: f64,
     /// Excluded, with the lowest margin on blocking.
     pub(crate) blocking_limits: f64,
-    /// Excluded, with the lowest margin on C/I, unwanted emissions first.
+    /// Excluded, with the lowest margin on the interference, unwanted emissions first.
     pub(crate) emissions_limit: f64,
-    /// Excluded, with the lowest margin on C/I, selectivity first.
+    /// Excluded, with the lowest margin on the interference, selectivity first.
     pub(crate) selectivity_limits: f64,
     /// The blocking criterion fails.
     pub(crate) blocking_fails: f64,
-    /// The C/I criterion fails.
-    pub(crate) ratio_fails: f64,
+    /// The criterion on the interference fails.
+    pub(crate) interference_fails: f64,
 }
 
 /// Exclusion area of a study on an image.
@@ -136,6 +136,12 @@ impl<'a> ExclusionMap<'a>
         &self.entry.name
     }
 
+    /// Tells whether the study uses the I/N criterion.
+    pub(crate) fn uses_noise(&self) -> bool
+    {
+        self.entry.model.noise().is_some()
+    }
+
     /// Returns the case of the wanted level.
     pub(crate) fn case(&self) -> Case
     {
@@ -170,7 +176,7 @@ impl<'a> ExclusionMap<'a>
         for cell in self.grid.cells()
         {
             areas.blocking_fails += if cell.blocking_fails() { cell_area } else { 0.0 };
-            areas.ratio_fails += if cell.ratio_fails() { cell_area } else { 0.0 };
+            areas.interference_fails += if cell.interference_fails() { cell_area } else { 0.0 };
             let Some(mechanism) = cell.exclusion() else { continue };
             areas.excluded += cell_area;
             match mechanism
@@ -313,10 +319,14 @@ impl<'a> ExclusionMap<'a>
     pub fn draw(&self) -> Result<String, PhysicsError>
     {
         let criterion = self.entry.study.criterion;
-        let ratio = number(criterion.ratio.value(), 1);
-        let edge = number(criterion.edge_wanted.value(), 1);
+        let rule = Rule::new(self.entry);
+        let edge = number(criterion.edge_wanted.value(), 2);
         let (condition, level) = match self.case
         {
+            _ if criterion.noise.is_some() =>
+            {
+                ("I/N criterion, any C".to_owned(), String::new())
+            }
             Case::Geometry =>
             {
                 ("C computed from the POCSAG transmitter".to_owned(), String::new())
@@ -340,8 +350,8 @@ impl<'a> ExclusionMap<'a>
         let zones = zones.into_iter().filter(|(_, _, area)| *area > 0.0);
         let label = |zone| format!("Limited by {}", mechanism(Some(zone)));
         let names: Vec<_> = zones.map(|(zone, colour, _)| (zone, colour, label(zone))).collect();
-        let blocking = number(self.entry.study.receiver.blocking.level.value(), 1);
-        let ratio_line = format!("C/I = {ratio} dB{level}");
+        let blocking = number(self.entry.study.receiver.blocking.level.value(), 2);
+        let ratio_line = format!("{}{level}", rule.equality());
         let blocking_line = format!("DAB+ power = {blocking} dBm");
         let mut items: Vec<Item> = Vec::with_capacity(names.len() + 2);
         for (_, colour, name) in &names
@@ -360,7 +370,7 @@ impl<'a> ExclusionMap<'a>
             figure.push(&format!("<path d=\"{data}\" fill=\"{colour}\" fill-opacity=\"0.35\"/>"));
         }
         figure.path(&self.contour(&view, |cell| cell.blocking_margin.value())?, BLUE, false);
-        figure.path(&self.contour(&view, |cell| cell.ratio_margin.value())?, ORANGE, false);
+        figure.path(&self.contour(&view, |cell| cell.interference_margin.value())?, ORANGE, false);
         self.sites(&mut figure, &view)?;
         self.scale(&mut figure, &view)?;
         figure.y = view.top + view.height * view.scale;
@@ -468,14 +478,16 @@ impl<'a> ExclusionMap<'a>
             ),
             format!("Cells of {CELL} m. The colour gives the criterion with the lowest margin."),
         ];
-        if let (Case::Edge, Some(weakest)) = (self.case, self.weakest_wanted()?)
+        lines.extend(notes::noise(entry));
+        let imposed = self.case == Case::Edge && entry.study.criterion.noise.is_none();
+        if let (true, Some(weakest)) = (imposed, self.weakest_wanted()?)
         {
             // Rounded down, so that the bound stays true.
             let weakest = (10.0 * weakest).floor() / 10.0;
             lines.insert(0, format!(
                 "C = {} dBm is imposed at each point and does not describe Metz: the model gives C \
                  of {weakest:.1} dBm or more inside the excluded area.",
-                number(entry.study.criterion.edge_wanted.value(), 1),
+                number(entry.study.criterion.edge_wanted.value(), 2),
             ));
         }
         Ok(lines)

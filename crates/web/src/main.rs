@@ -1,25 +1,45 @@
 //! Web user interface.
+//!
+//! The page edits the inputs of one to three studies. `scenarios` validates
+//! them, `physics` computes and `figures` draws, so the page shows the figures
+//! of the report. No input reaches `physics` before its validation.
+
+mod budget;
+mod compare;
+mod fields;
+mod files;
+mod form;
+mod output;
+mod sites;
+mod state;
+mod toolbar;
 
 use leptos::prelude::*;
 
-/// Sites shown when the page opens, as JSON for the map element.
-/// Sources: `docs/ASSUMPTIONS.md`, section "Map".
-const REFERENCE_SITES: &str = r##"[
-    {"name": "DAB+ transmitter", "lat": 49.1214, "lon": 6.1293, "color": "#d00040"},
-    {"name": "POCSAG transmitter", "lat": 49.1133, "lon": 6.1862, "color": "#0060c0"}
-]"##;
+use crate::state::Workspace;
 
 /// Builds the page.
 fn app() -> impl IntoView
+{
+    match Workspace::new()
+    {
+        Ok(workspace) => page(workspace).into_any(),
+        Err(error) => view! { <p class="error">{error.to_string()}</p> }.into_any(),
+    }
+}
+
+/// Builds the page over its state.
+fn page(workspace: Workspace) -> impl IntoView
 {
     view!
     {
         <header>
             <h1>"DAB+ / POCSAG compatibility"</h1>
-            <p>"Adjacent band study at 174 MHz"</p>
+            {toolbar::view(workspace)}
         </header>
         <main>
-            <site-map data-sites=REFERENCE_SITES></site-map>
+            <section class="inputs" aria-label="Inputs">{form::view(workspace)}</section>
+            <section class="results" aria-label="Results">{output::view(workspace)}</section>
         </main>
     }
 }

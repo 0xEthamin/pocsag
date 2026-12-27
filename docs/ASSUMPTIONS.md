@@ -28,6 +28,7 @@ equipment types. Each reserve is stated next to the value.
 | Net antenna gain (feeder loss included) | 9.15 | dBi | **Assumption**: 69.15 dBm minus 60 dBm |
 | Out-of-band mask, case 1 critical: offsets 0.77 / 0.97 / 1.75 / 3.0 MHz | -26 / -71 / -106 / -106 | dBc in 4 kHz | EN302077 clause 4.2.5.2, table 2 (medium power column) |
 | Out-of-band mask, case 1, above 1 kW, same offsets | 34 / -11 / -46 / -46 | dBm in 4 kHz | EN302077 clause 4.2.5.2, table 2 (high power column) |
+| Antenna height | none | m | not in the sources. Optional input, for information only (`MODEL.md`) |
 | Vertical pattern attenuation | 0 | dB | **Assumption**: CS slide 7 gives a figure only and no antenna height, so no elevation angle can be computed |
 | Horizontal pattern attenuation, distance curves | 0 | dB | **Assumption**: CS slides 11 to 13 use the full EIRP |
 | Horizontal pattern attenuation, map | table below | dB | CS slide 7 |
@@ -61,6 +62,7 @@ attenuation is interpolated linearly in dB.
 | Receiver sensitivity | -111 | dBm | CS slide 6 |
 | Receive antenna gain, losses | 0 | dBi | **Assumption**: implicit in CS slides 11 to 13 |
 | Adjacent channel selectivity, ACS | 70 | dB | EN300224 clause 8.2.6.3, table 9: 25 kHz spacing, normal conditions, wanted signal at -107 dBm |
+| Selectivity curve | one point: 70 dB at 25 kHz | | the ACS above. The standards give no other offset below 1 MHz |
 | Equivalent filter rejection S | 78 | dB | ACS plus the required C/I (derivation in `MODEL.md`). **Assumption**: flat from 25 kHz to the far edge of the DAB+ block. Kept for the second receiver |
 | Blocking level, baseline receiver | -37 | dBm | EN300224 clause 8.2.12.3: 70 dB above a wanted signal at -107 dBm, unmodulated carrier at +/-1 MHz within 10 % (clause 8.2.12.2) |
 | Blocking level, second receiver | -23 | dBm | EN300113 clause 8.9.3: unmodulated carrier from 1 MHz to 10 MHz (clause 8.9.2), wanted signal at -107 dBm |
@@ -121,7 +123,14 @@ positions.
 | Blocking criterion | received DAB+ power at or below the blocking level | | **Assumption**: absolute threshold for any wanted level. The standards test one wanted level only |
 
 I/N and C/(I+N) need a receiver noise figure and a required C/N. Neither was
-found in the sources, so the tool has no default for them.
+found in the sources. The tool offers I/N without default: the user enters the
+noise figure and the highest I/N. The -10 dB of the course (WiFi and radar case
+study, slide 8) protects a radar, not a pager. The tool does not offer C/(I+N).
+
+| Parameter | Value | Unit | Source or justification |
+|---|---|---|---|
+| Thermal noise density | -174 | dBm/Hz | **Assumption**: usual rounding of k T at 290 K (-173.98 dBm/Hz) |
+| Power density of the DAB+ block | constant | | **Assumption**: OFDM signal. It weighs the selectivity curve over the block and has no effect on a flat one |
 
 ## Scenarios
 
@@ -133,3 +142,23 @@ found in the sources, so the tool has no default for them.
 
 The power levels are an **Assumption**: 6 dB steps around the reference with
 the same antenna, one of them in the high power class.
+
+## Mitigations
+
+Each mitigation changes the reference case. The combinations use the same
+values.
+
+| Parameter | Value | Unit | Source or justification |
+|---|---|---|---|
+| Out-of-band mask, case 3: offsets 0.77 / 0.97 / 2.2 / 3.0 MHz | -26 / -71 / -126 / -126 | dBc in 4 kHz | EN302077 clause 4.2.5.2, table 4 (medium power column) |
+| Out-of-band mask, case 4, same offsets | -26 / -78 / -126 / -126 | dBc in 4 kHz | EN302077 clause 4.2.5.2, table 5 (medium power column). **Assumption**: a filter brings the transmitter to this mask |
+| Same, above 1 kW (preset of the page) | 34 / -18 / -66 / -66 | dBm in 4 kHz | EN302077 clause 4.2.5.2, table 5 (high power column) |
+| Blocking level, better receiver | -23 | dBm | the second receiver of scenario 3 |
+| DAB+ to POCSAG transmitter distance, densified network | 2.1 | km | **Assumption**: half the 4.2 km of the case study. The pager receives the closer site |
+| Conducted power, reduced | 250 | W | the lowest power of scenario 2 |
+| Centre frequency, block 5B | 176.640 | MHz | CS slide 4 |
+
+With block 5B, the offset is 2.715 MHz, outside the blocking test range of
+EN300224. The tool flags this study. The paired paging frequency, 169.325 MHz
+(CS slide 6), is 5.603 MHz from the centre of block 5A, beyond the 3 MHz of the
+mask. The tool rejects this offset, so no result exists for it.

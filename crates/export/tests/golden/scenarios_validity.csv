@@ -1,0 +1,43 @@
+case,scope,flags
+S1 reference,whole study,none
+S1 reference,oob_near_m,none
+S1 reference,oob_far_m,none
+S1 reference,ci_near_m,none
+S1 reference,ci_far_m,none
+S1 reference,blk_m,none
+S1 reference,edge_ci_m,none
+S2 250 W,whole study,none
+S2 250 W,oob_near_m,none
+S2 250 W,oob_far_m,none
+S2 250 W,ci_near_m,none
+S2 250 W,ci_far_m,none
+S2 250 W,blk_m,none
+S2 250 W,edge_ci_m,none
+S2 1 kW,whole study,none
+S2 1 kW,oob_near_m,none
+S2 1 kW,oob_far_m,none
+S2 1 kW,ci_near_m,none
+S2 1 kW,ci_far_m,none
+S2 1 kW,blk_m,none
+S2 1 kW,edge_ci_m,none
+S2 4 kW,whole study,none
+S2 4 kW,oob_near_m,none
+S2 4 kW,oob_far_m,none
+S2 4 kW,ci_near_m,none
+S2 4 kW,ci_far_m,none
+S2 4 kW,blk_m,none
+S2 4 kW,edge_ci_m,none
+S3 EN 300 224-1,whole study,none
+S3 EN 300 224-1,oob_near_m,none
+S3 EN 300 224-1,oob_far_m,none
+S3 EN 300 224-1,ci_near_m,none
+S3 EN 300 224-1,ci_far_m,none
+S3 EN 300 224-1,blk_m,none
+S3 EN 300 224-1,edge_ci_m,none
+S3 EN 300 113 blocking,whole study,none
+S3 EN 300 113 blocking,oob_near_m,none
+S3 EN 300 113 blocking,oob_far_m,none
+S3 EN 300 113 blocking,ci_near_m,none
+S3 EN 300 113 blocking,ci_far_m,none
+S3 EN 300 113 blocking,blk_m,none
+S3 EN 300 113 blocking,edge_ci_m,none

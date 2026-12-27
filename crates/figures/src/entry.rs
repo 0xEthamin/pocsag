@@ -38,6 +38,27 @@ impl Entry
         let [name, receiver, mask] = [name, receiver, mask].map(str::to_owned);
         Ok(Self { name, receiver, mask, study, model })
     }
+
+    /// Returns the name of the study.
+    #[must_use]
+    pub fn name(&self) -> &str
+    {
+        &self.name
+    }
+
+    /// Returns the inputs.
+    #[must_use]
+    pub fn study(&self) -> &Study
+    {
+        &self.study
+    }
+
+    /// Returns the results.
+    #[must_use]
+    pub fn model(&self) -> &Model
+    {
+        &self.model
+    }
 }
 
 /// Returns the distance of a contour in metres, or `None` without crossing.
@@ -51,7 +72,8 @@ pub(crate) fn distance(limit: Limit) -> Option<f64>
 }
 
 /// Returns a contour as text, rounded to the metre.
-pub(crate) fn reach(limit: Limit) -> String
+#[must_use]
+pub fn reach(limit: Limit) -> String
 {
     match limit.contour
     {

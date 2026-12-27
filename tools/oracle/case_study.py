@@ -1,4 +1,5 @@
-"""Independent oracle: course case study (slides 11-13), then three scenarios.
+"""Independent oracle: course case study (slides 11-13), then three scenarios
+and mitigations.
 
 Usage: python3 -I case_study.py [OUTPUT_DIR]
 
@@ -103,6 +104,7 @@ OUT = output_dir(sys.argv[1:])
 # Sourced values
 MASK_CASE1_DBC = [(0.77, -26), (0.97, -71), (1.75, -106), (3.0, -106)]   # EN 302 077 table 2, medium
 MASK_CASE1_HIGH = [(0.77, 34), (0.97, -11), (1.75, -46), (3.0, -46)]     # idem, high power, dBm
+MASK_CASE3_DBC = [(0.77, -26), (0.97, -71), (2.2, -126), (3.0, -126)]    # table 4, medium
 MASK_CASE4_DBC = [(0.77, -26), (0.97, -78), (2.2, -126), (3.0, -126)]    # table 5, medium
 PR = 8.0            # EN 300 224-1 8.2.4.3, worst allowed co-channel ratio
 ACS = 70.0          # EN 300 224-1 table 9, 25 kHz, normal conditions
@@ -125,32 +127,32 @@ def loss(d, gamma=GAMMA):
     return -ref + 10 * gamma * math.log10(d / D0)
 
 
-def oob_eirp(p_cond, relative=MASK_CASE1_DBC):
+def oob_eirp(p_cond, relative=MASK_CASE1_DBC, offset=df):
     """Unwanted EIRP in 25 kHz. Relative mask up to 1 kW, absolute above."""
     if not 10 * math.log10(25e3) < p_cond <= 10 * math.log10(4e6) + 1e-9:
         raise ValueError("conducted power outside the studied classes")
     if p_cond <= 60.0:
-        level = p_cond + interp(df, relative)
+        level = p_cond + interp(offset, relative)
     elif relative is MASK_CASE1_DBC:
-        level = interp(df, MASK_CASE1_HIGH)
+        level = interp(offset, MASK_CASE1_HIGH)
     else:
         raise ValueError("high power column only coded for case 1")
     return level + BW_TERM + G_NET
 
 
-def ci_radii(eirp_i, ratio, gamma=GAMMA):
+def ci_radii(eirp_i, ratio, gamma=GAMMA, sites=D_TX_TX):
     """Near side (towards the POCSAG site) and far side radii of C/I = ratio.
 
     The contour is a circle (Apollonius). Closed form checked by bisection.
     """
     r = 10 ** ((ratio + eirp_i - eirp_pocsag) / (10 * gamma))
     assert r < 1
-    near, far = D_TX_TX * r / (1 + r), D_TX_TX * r / (1 - r)
+    near, far = sites * r / (1 + r), sites * r / (1 - r)
 
     def margin(x, d_c):
         return (eirp_pocsag - loss(d_c, gamma)) - (eirp_i - loss(x, gamma)) - ratio
-    assert abs(bisect(lambda x: margin(x, D_TX_TX - x), 1, D_TX_TX - 1) - near) < 0.01
-    assert abs(bisect(lambda x: margin(x, D_TX_TX + x), 1, 1e6) - far) < 0.01
+    assert abs(bisect(lambda x: margin(x, sites - x), 1, sites - 1) - near) < 0.01
+    assert abs(bisect(lambda x: margin(x, sites + x), 1, 1e6) - far) < 0.01
     return near, far
 
 
@@ -159,20 +161,21 @@ def level_radius(eirp, level, gamma=GAMMA):
     return D0 * 10 ** ((eirp + ref - level) / (10 * gamma))
 
 
-def run(name, p_cond, blk, s=S_REF, gamma=GAMMA, relative=MASK_CASE1_DBC, a=0.0, ratio=PR):
+def run(name, p_cond, blk, s=S_REF, gamma=GAMMA, relative=MASK_CASE1_DBC, a=0.0, ratio=PR,
+        offset=df, sites=D_TX_TX):
     eirp = p_cond + G_NET - a
-    oob = oob_eirp(p_cond, relative) - a
+    oob = oob_eirp(p_cond, relative, offset) - a
     sel = eirp - s
     tot = db_sum(oob, sel)
-    near, far = ci_radii(tot, ratio, gamma)
-    oob_near, oob_far = ci_radii(oob, ratio, gamma)
+    near, far = ci_radii(tot, ratio, gamma, sites)
+    oob_near, oob_far = ci_radii(oob, ratio, gamma, sites)
     r_blk = level_radius(eirp, blk, gamma)
     edge = level_radius(tot, W_TEST - ratio, gamma)
 
     def wanted(d_c):
         return eirp_pocsag - loss(d_c, gamma)
     in_band = "unwanted emissions" if oob > sel else "selectivity"
-    c_far = wanted(D_TX_TX + max(far, r_blk))
+    c_far = wanted(sites + max(far, r_blk))
     return {
         "case": name, "p_cond_dbm": p_cond, "eirp_dbm": eirp, "blk_dbm": blk,
         "s_db": s, "gamma": gamma, "ratio_db": ratio,
@@ -190,9 +193,9 @@ def run(name, p_cond, blk, s=S_REF, gamma=GAMMA, relative=MASK_CASE1_DBC, a=0.0,
         "limit_far": "blocking" if r_blk > far else in_band,
         "limit_edge_c": "blocking" if r_blk > edge else in_band,
         # wanted level in the reference geometry, without interference
-        "c_near_dbm": wanted(D_TX_TX - near), "c_far_dbm": wanted(D_TX_TX + far),
-        "c_at_tower_dbm": wanted(D_TX_TX),
-        "c_min_within_edge_dbm": wanted(D_TX_TX + edge),
+        "c_near_dbm": wanted(sites - near), "c_far_dbm": wanted(sites + far),
+        "c_at_tower_dbm": wanted(sites),
+        "c_min_within_edge_dbm": wanted(sites + edge),
         "coverage": "yes" if c_far >= SENS else "wanted signal below sensitivity",
     }
 
@@ -228,6 +231,49 @@ sensitivity = [
     run("blocking derated 13 dB (OFDM peaks)", P1K, BLK_224 - 13.0),
     run("required C/I 0 dB", P1K, BLK_224, s=ACS, ratio=0.0),
 ]
+# Mitigations, each applied to the reference case. Block 5B: case study slide 4.
+mitigations = [
+    run("reference", P1K, BLK_224),
+    run("mask case 3", P1K, BLK_224, relative=MASK_CASE3_DBC),
+    run("mask case 4", P1K, BLK_224, relative=MASK_CASE4_DBC),
+    run("EN 300 113 blocking", P1K, BLK_113),
+    run("POCSAG site at 2.1 km", P1K, BLK_224, sites=2100.0),
+    run("DAB+ at 250 W", P250, BLK_224),
+    run("DAB+ block 5B", P1K, BLK_224, offset=176.640 - 173.925),
+    run("EN 300 113 blocking, mask case 4", P1K, BLK_113, relative=MASK_CASE4_DBC),
+    run("EN 300 113 blocking, 250 W", P250, BLK_113),
+]
+
+# Inputs of the tool that the report does not use. The values below are TEST
+# INPUTS, not receiver data: they have no source.
+CURVE = [(0.025, 70.0), (0.5, 80.0), (1.2, 95.0)]    # offset in MHz, ACS in dB
+NOISE_FIGURE, I_OVER_N = 9.0, -6.0
+
+
+def acs_over_block(points, slices=200_000):
+    """Mean ACS over the DAB+ block, in linear power, by brute force."""
+    total = 0.0
+    for i in range(slices):
+        f = df - 0.768 + 1.536 * (i + 0.5) / slices
+        value = points[0][1] if f < points[0][0] else (
+            points[-1][1] if f > points[-1][0] else interp(f, points))
+        total += 10 ** (-value / 10)
+    return -10 * math.log10(total / slices)
+
+
+def option_rows():
+    """Selectivity curve, I/N criterion, elevation of an antenna."""
+    s = acs_over_block(CURVE) + PR
+    curved = run("curve", P1K, BLK_224, s=s)
+    limit = -174 + 10 * math.log10(25e3) + NOISE_FIGURE + I_OVER_N
+    tot = scenarios[0]["tot_eirp_dbm"]
+    slant = math.sqrt(565.0 ** 2 + (120.0 - 1.5) ** 2)
+    return [{"quantity": q, "value": v} for q, v in [
+        ("curve S", s), ("curve C/I near", curved["ci_near_m"]), ("curve C/I far", curved["ci_far_m"]),
+        ("noise I limit", limit), ("noise distance", level_radius(tot, limit)),
+        ("elevation at 565 m", math.degrees(math.asin((120.0 - 1.5) / slant))),
+        ("slant loss at 565 m", 40 * math.log10(slant / 565.0))]]
+
 
 # Case study lock (slides 11 and 13): 0.1 dB and 1 m
 for got, want, tol in [(ref, -57.26, 0.1), (eirp_dab_in_band, 4.61, 0.1),
@@ -256,6 +302,9 @@ reference = [{"quantity": q, "value": v, "unit": u} for q, v, u in [
     ("block edge offsets from POCSAG, low", 174.160 - 173.925, "MHz"),
     ("block edge offsets from POCSAG, high", 175.696 - 173.925, "MHz"),
     ("mask case 4 at offset", interp(df, MASK_CASE4_DBC), "dBc"),
+    ("mask case 1 at offset", interp(df, MASK_CASE1_DBC), "dBc"),
+    ("mask case 4 below case 1 at offset",
+     interp(df, MASK_CASE1_DBC) - interp(df, MASK_CASE4_DBC), "dB"),
     ("DAB+ ERP", 69.15 - 2.15, "dBm"), ("thermal noise in 25 kHz, NF 0", -174 + 10 * math.log10(25e3), "dBm"),
 ]]
 curve = []
@@ -340,13 +389,15 @@ print(f"sites               {SITES_M:.1f} m, azimuth {math.degrees(SITES_AZ):.2f
 for row in exclusion:
     print("  ".join(v if isinstance(v, str) else f"{v:6.2f}" for v in row.values()))
 
+dump("options.csv", option_rows(), digits=4)
 dump("map.csv", exclusion, digits=3)
 dump("reference.csv", reference, digits=4)
 dump("scenarios.csv", scenarios)
 dump("sensitivity.csv", sensitivity)
+dump("mitigations.csv", mitigations)
 dump("s1_curves.csv", curve)
 print("--- scenarios ---")
-for row in scenarios + sensitivity:
+for row in scenarios + sensitivity + mitigations:
     print(f"{row['case']:<36} oob {row['oob_eirp_dbm']:6.2f}  oob-sel {row['oob_minus_sel_db']:5.2f}  "
           f"C/I {row['ci_near_m']:5.0f}/{row['ci_far_m']:5.0f} m  blk {row['blk_m']:5.0f} m  "
           f"edge {row['edge_ci_m']:5.0f} m  Cx {row['c_cross_dbm']:6.1f}  {row['limit_near']} | {row['limit_far']} | {row['limit_edge_c']} | {row['coverage']}")

@@ -30,6 +30,10 @@ pub fn spectrum(entry: &Entry) -> Result<String, PhysicsError>
     let mask = readings(entry, half_span)?;
     let reading = (terms.mask_level - dab.conducted).value();
     let rejection = terms.rejection.value();
+    let selectivity = &entry.study.receiver.selectivity;
+    let flat = selectivity.points().count() == 1;
+    let strongest = selectivity.points().map(|(_, value)| value).fold(0.0, f64::max);
+    let ratio = entry.study.criterion.ratio.value();
     let reference = number(dab.mask.reference().value() / 1e3, 1);
 
     let mut figure = Figure::new(
@@ -53,7 +57,7 @@ pub fn spectrum(entry: &Entry) -> Result<String, PhysicsError>
         ticks: ticks.into_iter().filter(|tick| (low..=high).contains(tick)).collect(),
         logarithmic: false,
     };
-    let deepest = mask.iter().map(|(_, y)| *y).fold(-rejection, f64::min);
+    let deepest = mask.iter().map(|(_, y)| *y).fold(-(strongest + ratio), f64::min);
     let label = format!("Mask (dBc in {reference} kHz) and receiver response (dB)");
     let mut plot = Plot::new(&mut figure, x, Axis::linear(&label, deepest, 0.0, 20.0));
 
@@ -67,17 +71,12 @@ pub fn spectrum(entry: &Entry) -> Result<String, PhysicsError>
     figure.text(middle, top + 20.0, Anchor::Middle, INK, &block);
 
     let channel = pocsag.frequency.value();
-    let edge = pocsag.bandwidth.value() / 2.0;
-    let response =
-    [
-        (low, -rejection),
-        (mhz(channel - edge), -rejection),
-        (mhz(channel - edge), 0.0),
-        (mhz(channel + edge), 0.0),
-        (mhz(channel + edge), -rejection),
-        (high, -rejection),
-    ];
-    let name = format!("S = {} dB", number(rejection, 1));
+    let response = response(entry, (centre - half_span, centre + half_span));
+    let name = match flat
+    {
+        true => format!("S = {} dB", number(rejection, 2)),
+        false => format!("S, {} dB on the block", number(rejection, 2)),
+    };
     plot.curve(&mut figure, &response, AQUA, false, &name);
     let (below, above): (Vec<_>, Vec<_>) = mask.iter().partition(|(x, _)| *x < mhz(centre));
     plot.curve(&mut figure, &below, ORANGE, false, "");
@@ -88,6 +87,30 @@ pub fn spectrum(entry: &Entry) -> Result<String, PhysicsError>
     let text = format!("POCSAG, {} MHz", number(mhz(channel), 3));
     figure.text(at.0, at.1, Anchor::End, INK, &text);
     plot.finish(&mut figure);
+    let rejection_text = match selectivity.points().last()
+    {
+        Some((offset, _)) if flat && offset != 25e3 => format!(
+            "S = selectivity {} dB, given at {} kHz, + required C/I {} dB. The same value holds \
+             at any offset (assumption).",
+            number(strongest, 2),
+            number(offset / 1e3, 1),
+            number(ratio, 2),
+        ),
+        Some((last, _)) if !flat => format!(
+            "S = selectivity curve + required C/I {} dB. It gives {} dB over the block for a \
+             constant power density (assumption). The end values of the curve hold outside its \
+             points, the last one at {} kHz.",
+            number(ratio, 2),
+            number(rejection, 2),
+            number(last / 1e3, 1),
+        ),
+        _ => format!(
+            "S = selectivity {} dB + required C/I {} dB. The standard tests the \
+             adjacent channel at 25 kHz only, S is flat beyond (assumption).",
+            number(strongest, 2),
+            number(ratio, 2),
+        ),
+    };
     let assumptions =
     [
         format!(
@@ -97,13 +120,9 @@ pub fn spectrum(entry: &Entry) -> Result<String, PhysicsError>
             number(dab.conducted.value(), 2),
         ),
         format!(
-            "Receiver: {}. Channel of {} kHz. \
-             S = selectivity {} dB + required C/I {} dB. The standard tests the \
-             adjacent channel at 25 kHz only, S is flat beyond (assumption).",
+            "Receiver: {}. Channel of {} kHz. {rejection_text}",
             entry.receiver,
             number(pocsag.bandwidth.value() / 1e3, 1),
-            number(entry.study.receiver.selectivity.value(), 1),
-            number(entry.study.criterion.ratio.value(), 1),
         ),
         "The transition between the channel and S is drawn vertical, no source gives its shape."
             .to_owned(),
@@ -111,6 +130,33 @@ pub fn spectrum(entry: &Entry) -> Result<String, PhysicsError>
     let validity = [notes::study_validity(entry)];
     figure.notes(&[("Assumptions", &assumptions), ("Validity", &validity)]);
     Ok(figure.finish())
+}
+
+/// Returns the response of the receiver over a range in Hz: 0 dB in the channel
+/// and -S outside, against the frequency in MHz.
+fn response(entry: &Entry, (low, high): (f64, f64)) -> Vec<(f64, f64)>
+{
+    let pocsag = &entry.study.pocsag;
+    let (channel, edge) = (pocsag.frequency.value(), pocsag.bandwidth.value() / 2.0);
+    let selectivity = &entry.study.receiver.selectivity;
+    let ratio = entry.study.criterion.ratio;
+    let at = |offset: f64|
+        ((channel + offset) / 1e6, -(selectivity.at(offset) + ratio).value());
+    // A flat curve needs no point of its own.
+    let bends: Vec<_> = match selectivity.points().count()
+    {
+        1 => Vec::new(),
+        _ => selectivity.points().map(|(offset, _)| offset).filter(|x| *x > edge).collect(),
+    };
+    let inside = |offset: &f64| (low..=high).contains(&(channel + offset));
+    let mut points = vec![(low / 1e6, at(low - channel).1)];
+    points.extend(bends.iter().rev().map(|x| -x).filter(inside).map(at));
+    points.push(at(-edge));
+    points.extend([-edge, edge].map(|offset| (at(offset).0, 0.0)));
+    points.push(at(edge));
+    points.extend(bends.iter().copied().filter(inside).map(at));
+    points.push((high / 1e6, at(high - channel).1));
+    points
 }
 
 /// Reads the mask on both sides of the block: frequency in MHz, level in dBc.

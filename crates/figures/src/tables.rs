@@ -6,7 +6,7 @@ use physics::Side;
 
 use crate::entry::{Entry, distance, reach};
 use crate::map::ExclusionMap;
-use crate::notes::{joined, mechanism, point_flags, study_flags};
+use crate::notes::{Rule, joined, mechanism, point_flags, study_flags};
 
 /// Points of a curve table: the distances of the oracle.
 const CURVE_POINTS: u16 = 161;
@@ -35,6 +35,14 @@ fn field(text: &str) -> String
     }
 }
 
+/// Returns the name of a study. An apostrophe keeps a spreadsheet from running
+/// a name that looks like a formula.
+fn label(name: &str) -> String
+{
+    let formula = name.trim_start().starts_with(['=', '+', '-', '@']);
+    if formula { format!("'{name}") } else { name.to_owned() }
+}
+
 /// Appends a line to a table.
 fn push_row<'a>(fields: impl IntoIterator<Item = &'a str>, out: &mut String)
 {
@@ -43,8 +51,9 @@ fn push_row<'a>(fields: impl IntoIterator<Item = &'a str>, out: &mut String)
     out.push('\n');
 }
 
-/// Returns the columns of a study, in the order of the table.
-fn columns(entry: &Entry) -> Result<Vec<(&'static str, Cell)>, PhysicsError>
+/// Returns the columns of a study, in the order of the table. `noise` adds those
+/// of the I/N criterion.
+fn columns(entry: &Entry, noise: bool) -> Result<Vec<(&'static str, Cell)>, PhysicsError>
 {
     let Entry { study, model, .. } = entry;
     let terms = model.emissions();
@@ -72,7 +81,7 @@ fn columns(entry: &Entry) -> Result<Vec<(&'static str, Cell)>, PhysicsError>
     };
     let farthest = extent(far).max(extent(protection.blocking));
     let last = model.on_axis(Side::Away, Metres::new(farthest)?, Case::Geometry);
-    Ok(vec![
+    let mut columns = vec![
         ("p_cond_dbm", known(study.dab.conducted.value())),
         ("eirp_dbm", radiated(terms.eirp)),
         ("blk_dbm", known(study.receiver.blocking.level.value())),
@@ -93,7 +102,7 @@ fn columns(entry: &Entry) -> Result<Vec<(&'static str, Cell)>, PhysicsError>
         ("ci_far_m", Cell::Distance(far)),
         ("blk_m", Cell::Distance(protection.blocking)),
         ("edge_ci_m", Cell::Distance(protection.edge)),
-        ("c_cross_dbm", known(model.crossover().value())),
+        ("c_cross_dbm", Cell::Number(model.crossover().map(Dbm::value))),
         ("limit_near", Cell::Text(mechanism(protection.limiting(Reach::Towards)))),
         ("limit_far", Cell::Text(mechanism(protection.limiting(Reach::Away)))),
         ("limit_edge_c", Cell::Text(mechanism(protection.limiting(Reach::Edge)))),
@@ -106,12 +115,24 @@ fn columns(entry: &Entry) -> Result<Vec<(&'static str, Cell)>, PhysicsError>
             true => "wanted signal below sensitivity",
             false => "yes",
         })),
-    ])
+    ];
+    if noise
+    {
+        let limit = model.noise();
+        columns.extend([
+            ("criterion", Cell::Text(Rule::new(entry).ratio)),
+            ("noise_dbm", Cell::Number(limit.map(|noise| noise.level.value()))),
+            ("i_limit_dbm", Cell::Number(limit.map(|noise| noise.limit.value()))),
+        ]);
+    }
+    Ok(columns)
 }
 
 /// Returns one line per study: link budget, distances and limiting mechanisms.
 ///
-/// A distance without crossing holds the reason, as text.
+/// A distance without crossing holds the reason, as text. If a study uses the I/N
+/// criterion, three more columns name the criterion of each study. The `ci_`
+/// and `edge_` distances then follow it.
 ///
 /// # Errors
 ///
@@ -119,9 +140,10 @@ fn columns(entry: &Entry) -> Result<Vec<(&'static str, Cell)>, PhysicsError>
 pub fn studies(entries: &[Entry]) -> Result<String, PhysicsError>
 {
     let mut out = String::new();
+    let noise = entries.iter().any(|entry| entry.model.noise().is_some());
     for (index, entry) in entries.iter().enumerate()
     {
-        let columns = columns(entry)?;
+        let columns = columns(entry, noise)?;
         if index == 0
         {
             push_row(["case"].into_iter().chain(columns.iter().map(|(name, _)| *name)), &mut out);
@@ -138,16 +160,19 @@ pub fn studies(entries: &[Entry]) -> Result<String, PhysicsError>
             Cell::Text(text) => (*text).to_owned(),
         }).collect();
         let values = values.iter().map(String::as_str);
-        push_row([entry.name.as_str()].into_iter().chain(values), &mut out);
+        push_row([label(&entry.name).as_str()].into_iter().chain(values), &mut out);
     }
     Ok(out)
 }
 
-/// Returns the validity flags of each study and of each of its distances.
+/// Returns the validity flags of each study and of each of its distances. If a
+/// study uses the I/N criterion, one more column names the criterion.
 #[must_use]
 pub fn validity(entries: &[Entry]) -> String
 {
-    let mut out = String::from("case,scope,flags\n");
+    let noise = entries.iter().any(|entry| entry.model.noise().is_some());
+    let mut out = String::new();
+    push_row(["case", "scope", "flags"].into_iter().chain(noise.then_some("criterion")), &mut out);
     for entry in entries
     {
         let protection = entry.model.protection();
@@ -161,7 +186,10 @@ pub fn validity(entries: &[Entry]) -> String
             ("edge_ci_m", protection.edge),
         ];
         let study = joined(&study_flags(entry.model.emissions()));
-        push_row([entry.name.as_str(), "whole study", &study], &mut out);
+        let rule = noise.then_some(Rule::new(entry).ratio);
+        let name = label(&entry.name);
+        let row = [name.as_str(), "whole study", &study];
+        push_row(row.into_iter().chain(rule), &mut out);
         for (scope, limit) in limits
         {
             let flags = match distance(limit)
@@ -169,7 +197,8 @@ pub fn validity(entries: &[Entry]) -> String
                 Some(_) => joined(&point_flags(limit.domain)),
                 None => reach(limit),
             };
-            push_row([entry.name.as_str(), scope, &flags], &mut out);
+            let row = [name.as_str(), scope, &flags];
+            push_row(row.into_iter().chain(rule), &mut out);
         }
     }
     out
@@ -238,6 +267,7 @@ pub fn reference
     };
     let one_km = Metres::new(1e3)?;
     let loss = study.propagation;
+    let mask = terms.mask_level - conducted;
     let other_mask = mask_case_4.model.emissions().mask_level - mask_case_4.study.dab.conducted;
     let rows =
     [
@@ -259,6 +289,8 @@ pub fn reference
         ("free space loss at 1 km", Some(loss.free_space().loss(one_km).value()), "dB"),
         ("log-distance loss at 1 km", Some(loss.loss(one_km).value()), "dB"),
         ("mask case 4 at offset", Some(other_mask.value()), "dBc"),
+        ("mask case 1 at offset", Some(mask.value()), "dBc"),
+        ("mask case 4 below case 1 at offset", Some((mask - other_mask).value()), "dB"),
     ];
     let mut out = String::from("quantity,value,unit\n");
     for (quantity, value, unit) in rows
@@ -274,30 +306,39 @@ pub fn reference
 /// The place of the grid moves the second decimal of an area, so the table
 /// keeps one.
 ///
-/// The cells stay empty for an area that the map cuts.
+/// The cells stay empty for an area that the map cuts. If a study uses the I/N
+/// criterion, one more column names the criterion that `ci_fails_km2` follows.
 #[must_use]
 pub fn areas(maps: &[ExclusionMap]) -> String
 {
-    let mut out = String::from(
-        "case,wanted,excluded_km2,blocking_limits_km2,emissions_limit_km2,\
-         blocking_fails_km2,ci_fails_km2,selectivity_limits_km2\n",
-    );
+    let noise = maps.iter().any(ExclusionMap::uses_noise);
+    let header =
+    [
+        "case", "wanted", "excluded_km2", "blocking_limits_km2", "emissions_limit_km2",
+        "blocking_fails_km2", "ci_fails_km2", "selectivity_limits_km2",
+    ];
+    let mut out = String::new();
+    push_row(header.into_iter().chain(noise.then_some("criterion")), &mut out);
     for map in maps
     {
         let areas = map.areas();
         let values =
         [
             areas.excluded, areas.blocking_limits, areas.emissions_limit, areas.blocking_fails,
-            areas.ratio_fails, areas.selectivity_limits,
+            areas.interference_fails, areas.selectivity_limits,
         ]
         .map(|area| if map.is_cut() { String::new() } else { format!("{area:.1}") });
+        let rule = if map.uses_noise() { "I/N" } else { "C/I" };
         let wanted = match map.case()
         {
+            _ if map.uses_noise() => "any",
             Case::Geometry => "A",
             Case::Edge => "B",
         };
         let cells = values.iter().map(String::as_str);
-        push_row([map.name(), wanted].into_iter().chain(cells), &mut out);
+        let name = label(map.name());
+        let row = [name.as_str(), wanted].into_iter().chain(cells);
+        push_row(row.chain(noise.then_some(rule)), &mut out);
     }
     out
 }
@@ -306,6 +347,42 @@ pub fn areas(maps: &[ExclusionMap]) -> String
 mod tests
 {
     use super::*;
+    use physics::{Db, NoiseLimit, defaults};
+
+    #[test]
+    fn a_name_is_never_a_formula()
+    {
+        assert_eq!(label("=HYPERLINK(1)"), "'=HYPERLINK(1)");
+        assert_eq!(label(" @x"), "' @x");
+        assert_eq!(label("S1 = reference"), "S1 = reference");
+    }
+
+    #[test]
+    fn a_noise_limit_adds_its_columns()
+    {
+        let mut study = defaults::reference().unwrap();
+        let plain = Entry::new("a", "b", "c", study.clone()).unwrap();
+        let (figure, ratio) = (Db::new(9.0).unwrap(), Db::new(-6.0).unwrap());
+        study.criterion.noise = Some(NoiseLimit { figure, ratio });
+        let limited = Entry::new("n", "b", "c", study).unwrap();
+        let (dab, pocsag) = (defaults::dab_site().unwrap(), defaults::pocsag_site().unwrap());
+        let map = ExclusionMap::new(&limited, Case::Edge, dab, pocsag, crate::METZ).unwrap();
+        let areas = areas(&[map]);
+        assert!(areas.lines().next().unwrap().ends_with(",criterion"));
+        assert!(areas.lines().nth(1).unwrap().starts_with("n,any,"), "{areas}");
+        assert!(areas.ends_with(",I/N\n"));
+        let flags = validity(&[plain.clone(), limited.clone()]);
+        assert!(flags.starts_with("case,scope,flags,criterion\n"));
+        assert_eq!(flags.lines().filter(|line| line.ends_with(",C/I")).count(), 7);
+        assert_eq!(flags.lines().filter(|line| line.ends_with(",I/N")).count(), 7);
+        let without = studies(std::slice::from_ref(&plain)).unwrap();
+        assert!(!without.contains("noise"));
+        let table = studies(&[plain, limited]).unwrap();
+        let lines: Vec<_> = table.lines().collect();
+        assert!(lines[0].ends_with(",coverage,criterion,noise_dbm,i_limit_dbm"));
+        assert!(lines[1].ends_with(",yes,C/I,,"));
+        assert!(lines[2].ends_with(",I/N,-121.02,-127.02"), "{}", lines[2]);
+    }
 
     #[test]
     fn quotes_a_field_with_a_separator()

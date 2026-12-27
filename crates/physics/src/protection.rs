@@ -25,7 +25,7 @@ impl Limit
     }
 }
 
-/// Limits of the C/I criterion on both sides of the DAB+ transmitter.
+/// Limits of a criterion on both sides of the DAB+ transmitter.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TwoSided
 {
@@ -45,7 +45,7 @@ impl TwoSided
     }
 }
 
-/// C/I contour to compare with the blocking contour.
+/// Contour of the interference to compare with the blocking contour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reach
 {
@@ -58,16 +58,19 @@ pub enum Reach
 }
 
 /// Protection distances of a study, on the line of the two sites.
+///
+/// If the study has an I/N limit, this limit replaces C/I. The interference
+/// contours are then circles, the same for both sides and both cases.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Protection
 {
-    /// C/I criterion with the unwanted emissions alone.
+    /// Criterion on the interference with the unwanted emissions alone.
     pub unwanted: TwoSided,
-    /// C/I criterion with the selectivity term alone.
+    /// Criterion on the interference with the selectivity term alone.
     pub selectivity: TwoSided,
-    /// C/I criterion with the total interference, case A.
+    /// Criterion on the total interference, case A.
     pub interference: TwoSided,
-    /// C/I criterion with the total interference, case B.
+    /// Criterion on the total interference, case B.
     pub edge: Limit,
     /// Blocking criterion. Its domain compares the wanted signal behind the
     /// DAB+ transmitter, case A, with the sensitivity.
@@ -80,8 +83,8 @@ impl Protection
 {
     /// Returns the mechanism that sets the exclusion distance, or `None`
     /// without exclusion. [`Contour::BeyondRange`] ranks above any blocking
-    /// distance, also between the sites, where the search ends at the POCSAG
-    /// transmitter.
+    /// distance, also between the sites, where the search of a C/I contour ends at
+    /// the POCSAG transmitter.
     #[must_use]
     pub fn limiting(&self, reach: Reach) -> Option<Mechanism>
     {
@@ -116,10 +119,10 @@ impl Model
         let emissions = self.emissions();
         let both = |eirp: Dbm| TwoSided
         {
-            towards: self.ratio_limit(eirp, Side::Towards),
-            away: self.ratio_limit(eirp, Side::Away),
+            towards: self.interference_limit(eirp, Side::Towards),
+            away: self.interference_limit(eirp, Side::Away),
         };
-        let edge_level = self.criterion().edge_wanted - self.criterion().ratio;
+        let edge_level = self.edge_limit();
         let edge = self.level_contour(emissions.interference, edge_level);
         let blocking = self.level_contour(emissions.eirp, self.receiver().blocking.level);
         Protection
@@ -133,10 +136,19 @@ impl Model
         }
     }
 
-    /// Solves the C/I criterion of case A for a term of the interference.
-    fn ratio_limit(&self, eirp: Dbm, side: Side) -> Limit
+    /// Returns the highest total interference of a receiver at the edge of
+    /// coverage.
+    #[must_use]
+    pub fn edge_limit(&self) -> Dbm
     {
-        self.limit(self.ratio_contour(eirp, side), side, Case::Geometry)
+        let criterion = self.criterion();
+        self.noise().map_or(criterion.edge_wanted - criterion.ratio, |noise| noise.limit)
+    }
+
+    /// Solves the selected criterion of case A for a term of the interference.
+    fn interference_limit(&self, eirp: Dbm, side: Side) -> Limit
+    {
+        self.limit(self.interference_contour(eirp, side), side, Case::Geometry)
     }
 
     /// Adds the limits of the model to a contour.
@@ -158,8 +170,14 @@ mod tests
     use super::*;
     use crate::defaults;
     use crate::model::Case;
-    use crate::study::Study;
+    use crate::selectivity::SelectivityCurve;
+    use crate::study::{NoiseLimit, Study};
     use crate::units::{Db, Metres};
+
+    fn flat(value: f64) -> SelectivityCurve
+    {
+        SelectivityCurve::flat(Db::new(value).unwrap()).unwrap()
+    }
 
     /// Solves the reference study after a change.
     fn solve(change: impl FnOnce(&mut Study)) -> Protection
@@ -211,6 +229,49 @@ mod tests
             close(protection.edge, circle(emissions.interference, -115.0));
             close(protection.blocking, circle(emissions.eirp, -37.0));
         }
+    }
+
+    #[test]
+    fn a_noise_limit_gives_circles_around_the_tower()
+    {
+        let mut study = defaults::reference().unwrap();
+        let ratio = Db::new(-10.0).unwrap();
+        study.criterion.noise = Some(NoiseLimit { figure: Db::new(8.0).unwrap(), ratio });
+        let model = Model::new(&study).unwrap();
+        let (protection, emissions) = (model.protection(), model.emissions());
+        let limit = model.edge_limit();
+        assert!((limit.value() - (-174.0 + 43.979_4 + 8.0 - 10.0)).abs() < 1e-3);
+        let loss = study.propagation.loss(Metres::new(100.0).unwrap());
+        let terms =
+        [
+            (emissions.unwanted, protection.unwanted),
+            (emissions.selectivity, protection.selectivity),
+            (emissions.interference, protection.interference),
+        ];
+        for (eirp, sides) in terms
+        {
+            // The contour passes the POCSAG transmitter without a limit there.
+            let radius = 100.0 * 10.0_f64.powf(((eirp - loss) - limit).value() / 40.0);
+            close(sides.towards, radius);
+            close(sides.away, radius);
+        }
+        assert_eq!(protection.edge.contour, protection.interference.away.contour);
+        let edge = metres(protection.edge);
+        assert!(edge > 4200.0);
+        for (side, case) in [(Side::Towards, Case::Geometry), (Side::Away, Case::Edge)]
+        {
+            let point = model.on_axis(side, Metres::new(edge).unwrap(), case);
+            assert!(point.interference_margin.value().abs() < 1e-9);
+        }
+        assert_eq!(protection.limiting(Reach::Away), Some(Mechanism::UnwantedEmissions));
+        let ratio = Db::new(-300.0).unwrap();
+        let strict = solve(|study|
+        {
+            study.criterion.noise = Some(NoiseLimit { figure: Db::new(8.0).unwrap(), ratio });
+        });
+        assert_eq!(strict.interference.towards.contour, Contour::BeyondRange);
+        assert!(strict.interference.towards.domain.below_sensitivity);
+        assert!(!strict.interference.towards.domain.pocsag_too_close);
     }
 
     #[test]
@@ -285,7 +346,7 @@ mod tests
         let near = solve(|study|
         {
             study.separation = Metres::new(3.0).unwrap();
-            study.receiver.selectivity = Db::new(900.0).unwrap();
+            study.receiver.selectivity = flat(900.0);
             let excess = 40.0 * 2.5_f64.log10();
             let eirp = 4.628 + 8.0 - excess;
             study.pocsag.power = Dbm::new(eirp - 2.15).unwrap();
@@ -348,7 +409,7 @@ mod tests
 
         let poor_filter = solve(|study|
         {
-            study.receiver.selectivity = Db::new(40.0).unwrap();
+            study.receiver.selectivity = flat(40.0);
             study.receiver.blocking.level = Dbm::new(100.0).unwrap();
         });
         assert_eq!(poor_filter.limiting(Reach::Away), Some(Mechanism::Selectivity));

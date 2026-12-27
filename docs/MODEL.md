@@ -62,6 +62,20 @@ equivalent to the co-channel signal of the second:
 Using S = ACS with a required C/I of R would count R twice. When the user
 edits R, S follows.
 
+**Selectivity curve.** The ACS can depend on the offset: the input is a list of
+points (offset from the channel centre, ACS), and `S(f) = ACS(f) + R` at each
+offset. The curve is linear in dB between two points and symmetric around the
+channel. The end values hold outside the points. The rejection of the block is
+the mean of the leaked power, for a constant power density over the bandwidth B
+of the block (**assumption**):
+
+    S = -10 log( (1/B) * integral over the block of 10^(-S(f) / 10) df )
+
+The integral has a closed form on each segment. The default is one point, the
+ETSI value at 25 kHz. S is then the same at any offset. The tool flags the study
+when the block starts closer to the channel than the first point, or inside the
+channel.
+
 ### 3. Blocking and desensitization
 
 The receiver is considered blocked when
@@ -105,6 +119,22 @@ fails there without any DAB+ signal. The model has no
 terrain, no fading and no antenna height. Both transmitters use the same d0
 and gamma.
 
+**Antenna heights.** The tool accepts the heights of the three antennas above
+flat ground. They are optional and empty by default. For each link the tool then
+shows the elevation angle, the length of the line between the antennas, and the
+loss that this length would add to the ground distance:
+
+    elevation = atan((h_tx - h_rx) / d)
+    added loss = 10 gamma log(sqrt(d^2 + (h_tx - h_rx)^2) / d)
+
+The tool **does not apply** this loss. Heights change no level, no distance and
+no map. The course model has no height term. With the length in place of the
+ground distance, raising the DAB+ antenna above the receiver would always reduce
+the received DAB+ power. The course gives no reason to expect this of a real
+mast. The elevation helps the user to read a vertical pattern
+and to enter the vertical attenuation, one value for all distances. The angle
+depends on the distance, so this value holds near one distance only.
+
 Free space is the case gamma = 2. It is given for comparison. It lowers the
 loss of both links, so it is optimistic for POCSAG coverage and pessimistic
 for blocking.
@@ -118,6 +148,17 @@ for blocking.
      not occur in the reference geometry. It describes another site, or a
      wanted signal with additional loss.
 2. `P_dab <= P_blk`.
+
+**I/N option.** The user can replace criterion 1 with a limit relative to the
+thermal noise of the receiver:
+
+    N = -174 dBm/Hz + 10 log(B_rx) + NF
+    I_tot - N <= (I/N)max
+
+It does not depend on C, so cases A and B give the same contour. No source gives
+NF or (I/N)max for a paging receiver. The tool has no default for them, and the
+criterion stays unavailable until the user enters both. S keeps the required C/I
+of the receiver, because the co-channel test defines it.
 
 ## Protection distance and exclusion area
 
@@ -136,7 +177,8 @@ segment between the two sites, which gives the smaller one.
 
     d = d0 10^((E - L(d0) - P_max) / (10 gamma))
 
-with E the EIRP concerned and P_max the maximum level (-115 dBm or P_blk).
+with E the EIRP concerned and P_max the maximum level (-115 dBm or P_blk). The
+same circle applies to the I/N option, with `P_max = N + (I/N)max`.
 
 **Exclusion area.** Set of points where at least one criterion fails, with the
 criterion that fails at each point. On the map the pattern attenuation applies

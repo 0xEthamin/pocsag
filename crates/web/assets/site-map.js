@@ -1,7 +1,10 @@
 // <site-map>: the Leaflet map as a custom element.
 //
 // The Rust page sets attributes and calls no JavaScript.
-//   data-sites  JSON array of {name, lat, lon, color}
+//   data-sites  JSON array of {id, name, lat, lon, color}
+//
+// When the user moves a site, the element writes "id latitude longitude" to its
+// data-moved attribute and fires a "change" event.
 //
 // Two embedded images of Metz work offline. IGN tiles cover them when the
 // browser is online, with more detail and the rest of France.
@@ -61,11 +64,22 @@
       {
         const label = document.createElement("span");
         label.textContent = site.name;
-        L.circleMarker([site.lat, site.lon],
-          { radius: 8, color: "#fff", weight: 3, fillColor: site.color, fillOpacity: 1 })
-          .bindTooltip(label, { permanent: true, direction: "right", offset: [10, 0] })
-          .addTo(this.sites);
+        const pin = document.createElement("div");
+        pin.className = "site-pin";
+        pin.style.cssText = `width: 20px; height: 20px; background: ${site.color}`;
+        const icon = L.divIcon({ html: pin, className: "", iconSize: [20, 20] });
+        const marker = L.marker([site.lat, site.lon], { icon, draggable: true, alt: site.name });
+        marker.bindTooltip(label, { permanent: true, direction: "right", offset: [12, 0] });
+        marker.on("dragend", () => this.report(site.id, marker.getLatLng()));
+        marker.addTo(this.sites);
       }
+    }
+
+    // About one metre of resolution.
+    report(id, { lat, lng })
+    {
+      this.dataset.moved = `${id} ${lat.toFixed(5)} ${lng.toFixed(5)}`;
+      this.dispatchEvent(new Event("change", { bubbles: true }));
     }
   }
 

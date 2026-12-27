@@ -21,6 +21,8 @@ pub enum PhysicsError
     },
     /// The mask has fewer than two points, or its offsets do not increase.
     MaskPoints,
+    /// The selectivity curve has no point, or its offsets do not increase.
+    SelectivityPoints,
     /// The mask gives no level at this offset, in Hz.
     OffsetOutsideMask(f64),
     /// The mask has no column for this conducted power, in dBm.
@@ -42,6 +44,10 @@ impl fmt::Display for PhysicsError
                 write!(f, "{quantity}: {value} is outside {min} to {max}")
             }
             Self::MaskPoints => write!(f, "the mask needs two points or more, by rising offset"),
+            Self::SelectivityPoints =>
+            {
+                write!(f, "the selectivity needs one point or more, by rising offset")
+            }
             Self::OffsetOutsideMask(offset) =>
             {
                 write!(f, "the mask gives no level at an offset of {offset} Hz")
@@ -103,6 +109,10 @@ mod tests
         [
             (check("gain", 3.0, 1.0, 2.0).unwrap_err(), "gain: 3 is outside 1 to 2"),
             (PhysicsError::MaskPoints, "the mask needs two points or more, by rising offset"),
+            (
+                PhysicsError::SelectivityPoints,
+                "the selectivity needs one point or more, by rising offset",
+            ),
             (
                 PhysicsError::OffsetOutsideMask(5.0),
                 "the mask gives no level at an offset of 5 Hz",

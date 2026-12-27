@@ -1,10 +1,10 @@
 //! Comparison of the distances of several studies.
 
-use physics::{Contour, Protection, Reach, Study};
+use physics::{Contour, Limit, Protection, Reach, Study};
 
 use crate::entry::{Entry, distance, reach};
 use crate::error::FigureError;
-use crate::notes::{self, mechanism, number};
+use crate::notes::{self, Rule, mechanism, number};
 use crate::svg::{Anchor, Figure, INK, Item, Key, MUTED, WIDTH};
 
 /// Left end of the bars.
@@ -39,12 +39,42 @@ impl Palette
     }
 }
 
-/// Checks that the studies share the inputs that the figure states once.
-fn check_common(first: &Study, other: &Study) -> Result<(), FigureError>
+/// Group of bars: criterion, condition and distance.
+type Group<'a> = (&'a str, &'a str, fn(&Protection) -> Limit);
+
+/// Inputs that a list of assumptions states for each study.
+const STATED: [&str; 3] = ["conducted power", "selectivity", "blocking level"];
+
+/// Names the inputs that change between studies.
+fn differences(entries: &[Entry]) -> Vec<&'static str>
 {
+    let mut inputs = Vec::new();
+    for pair in entries.windows(2)
+    {
+        let [first, other] = pair else { continue };
+        for input in changes(&first.study, &other.study)
+        {
+            if !inputs.contains(&input)
+            {
+                inputs.push(input);
+            }
+        }
+    }
+    inputs
+}
+
+/// Names the inputs that two studies do not share.
+fn changes(first: &Study, other: &Study) -> impl Iterator<Item = &'static str>
+{
+    let level = first.receiver.blocking.level == other.receiver.blocking.level;
     let shared =
     [
-        (first.criterion == other.criterion, "protection criterion"),
+        (first.dab.conducted == other.dab.conducted, STATED[0]),
+        (first.receiver.selectivity == other.receiver.selectivity, STATED[1]),
+        (level, STATED[2]),
+        // Another level comes with its own test range.
+        (!level || first.receiver.blocking == other.receiver.blocking, "blocking test range"),
+        (first.dab.gain == other.dab.gain, "DAB+ antenna gain"),
         (first.pocsag == other.pocsag, "POCSAG transmitter"),
         (first.dab.centre == other.dab.centre, "DAB+ centre frequency"),
         (first.dab.bandwidth == other.dab.bandwidth, "DAB+ bandwidth"),
@@ -56,25 +86,23 @@ fn check_common(first: &Study, other: &Study) -> Result<(), FigureError>
         (first.dab.axis_attenuation == other.dab.axis_attenuation, "horizontal pattern"),
         (first.dab.vertical_attenuation == other.dab.vertical_attenuation, "vertical pattern"),
     ];
-    match shared.into_iter().find(|(same, _)| !same)
-    {
-        Some((_, input)) => Err(FigureError::MixedStudies(input)),
-        None => Ok(()),
-    }
+    shared.into_iter().filter(|(same, _)| !same).map(|(_, input)| input)
 }
 
 /// Draws the distances of each study as bars, one group per criterion.
 ///
-/// `varied` names what differs between the studies.
+/// `varied` names what differs between the studies. Without it, or if the studies
+/// differ by more than the DAB+ power and the receiver, the figure lists the
+/// inputs that differ. It then states the inputs of each study.
 ///
 /// # Errors
 ///
-/// Rejects an empty list, more than three studies, and studies that differ by
-/// more than the DAB+ power and the receiver.
+/// Rejects an empty list, more than three studies, and studies with different
+/// protection criteria, whose distances do not compare.
 pub fn comparison
 (
     title: &str,
-    varied: &str,
+    varied: Option<&str>,
     entries: &[Entry],
     palette: Palette,
 ) -> Result<String, FigureError>
@@ -85,10 +113,12 @@ pub fn comparison
     {
         return Err(FigureError::StudyCount(entries.len()));
     }
-    for entry in entries
+    if entries.iter().any(|entry| entry.study.criterion != common.study.criterion)
     {
-        check_common(&common.study, &entry.study)?;
+        return Err(FigureError::MixedStudies("protection criterion"));
     }
+    let differences = differences(entries);
+    let mixed = differences.iter().any(|input| !STATED.contains(input));
     let mut figure = Figure::new(
         title,
         "Distance from the DAB+ transmitter to the point where each criterion starts to hold.",
@@ -100,33 +130,38 @@ pub fn comparison
         .collect();
     figure.legend(&items);
 
-    let ratio = common.study.criterion.ratio.value();
-    let edge = common.study.criterion.edge_wanted.value();
-    let (ratio, edge) = (number(ratio, 1), number(edge, 1));
-    let required = format!("C/I of {ratio} dB");
+    let rule = Rule::new(common);
+    let edge = number(common.study.criterion.edge_wanted.value(), 2);
+    let required = format!("{} of {} dB", rule.ratio, rule.limit);
     let edge_case = format!("hypothetical C = {edge} dBm");
-    let groups =
-    [
-        (required.as_str(), "C computed, POCSAG side"),
-        (required.as_str(), "C computed, opposite side"),
-        ("Blocking level", "any C, both sides"),
-        (required.as_str(), edge_case.as_str()),
-    ];
-    let protections: Vec<_> = entries.iter().map(|entry| entry.model.protection()).collect();
-    let limits = |index: usize| protections.iter().map(move |protection|
+    let by_noise = common.study.criterion.noise.is_some();
+    let groups: &[Group] = match by_noise
     {
-        let ratio = protection.interference;
-        [ratio.towards, ratio.away, protection.blocking, protection.edge][index]
-    });
-    let longest = (0..groups.len()).flat_map(limits).filter_map(distance).fold(1.0, f64::max);
+        true => &[
+            (&required, "any C, both sides", |protection| protection.interference.away),
+            ("Blocking level", "any C, both sides", |protection| protection.blocking),
+        ],
+        false => &[
+            (&required, "C computed, POCSAG side", |protection| protection.interference.towards),
+            (&required, "C computed, opposite side", |protection| protection.interference.away),
+            ("Blocking level", "any C, both sides", |protection| protection.blocking),
+            (&required, &edge_case, |protection| protection.edge),
+        ],
+    };
+    let protections: Vec<_> = entries.iter().map(|entry| entry.model.protection()).collect();
+    let longest = groups
+        .iter()
+        .flat_map(|(_, _, limit)| protections.iter().map(limit))
+        .filter_map(distance)
+        .fold(1.0, f64::max);
 
     figure.y += 12.0;
-    for (index, (criterion, condition)) in groups.iter().enumerate()
+    for (criterion, condition, limit) in groups
     {
         let top = figure.y;
         figure.text(LEFT - 12.0, top + 12.0, Anchor::End, INK, criterion);
         figure.text(LEFT - 12.0, top + 28.0, Anchor::End, MUTED, condition);
-        for (limit, colour) in limits(index).zip(colours)
+        for (limit, colour) in protections.iter().map(limit).zip(colours)
         {
             // A pale bar of full length stands for a distance beyond the range.
             let (length, opacity) = match limit.contour
@@ -144,7 +179,22 @@ pub fn comparison
     }
     figure.y -= 10.0;
 
-    let mut assumptions = vec![format!("Only {varied} changes between the studies.")];
+    let mut assumptions = Vec::new();
+    match varied
+    {
+        _ if entries.len() == 1 => (),
+        Some(varied) if !mixed =>
+        {
+            assumptions.push(format!("Only {varied} changes between the studies."));
+        }
+        _ if differences.is_empty() =>
+        {
+            assumptions.push("The studies have the same inputs for these distances.".to_owned());
+        }
+        _ => assumptions.push(
+            format!("Inputs that differ between the studies: {}.", differences.join(", ")),
+        ),
+    }
     for entry in entries
     {
         let watts = 10.0_f64.powf((entry.study.dab.conducted.value() - 30.0) / 10.0);
@@ -152,31 +202,67 @@ pub fn comparison
         assumptions.push(format!(
             "{}: {} W conducted, EIRP {} dBm, S = {} dB, blocking level {} dBm. {}.",
             entry.name,
-            number(watts, 0),
+            number(watts, 3),
             number(emissions.eirp.value(), 2),
-            number(emissions.rejection.value(), 1),
-            number(entry.study.receiver.blocking.level.value(), 1),
+            number(emissions.rejection.value(), 2),
+            number(entry.study.receiver.blocking.level.value(), 2),
             entry.receiver,
         ));
     }
-    assumptions.push(format!(
-        "C = {edge} dBm is imposed. It describes a pager at the edge of its coverage, not the \
-         geometry of the two sites.",
-    ));
-    assumptions.push(format!(
+    if !by_noise
+    {
+        assumptions.push(format!(
+            "C = {edge} dBm is imposed. It describes a pager at the edge of its coverage, not the \
+             geometry of the two sites.",
+        ));
+    }
+    let flat = |entry: &Entry| entry.study.receiver.selectivity.points().count() == 1;
+    let emissions = |entry: &Entry, flat: bool| format!(
         "Unwanted emissions at the limit of the mask ({}): relative to the power up to 1 kW, \
-         absolute above. S flat over the block, blocking level absolute for any C (assumptions).",
-        common.mask,
-    ));
-    assumptions.push(notes::wanted(common));
-    assumptions.push(notes::path(common));
-    assumptions.push(notes::line_of_sites(common));
+         absolute above. {}, blocking level absolute for any C (assumptions).",
+        entry.mask,
+        match flat
+        {
+            true => "S flat over the block",
+            false => "S over the block for a constant power density, last value of a curve held \
+                      beyond its points",
+        },
+    );
+    if mixed
+    {
+        for entry in entries
+        {
+            let mut lines = vec![
+                notes::channels(entry),
+                emissions(entry, flat(entry)),
+                notes::wanted(entry),
+                notes::path(entry),
+                notes::line_of_sites(entry),
+            ];
+            lines.extend(notes::noise(entry));
+            assumptions.push(format!("{}: {}", entry.name, lines.join(" ")));
+        }
+    }
+    else
+    {
+        assumptions.extend([
+            emissions(common, entries.iter().all(flat)),
+            notes::wanted(common),
+            notes::path(common),
+            notes::line_of_sites(common),
+        ]);
+        assumptions.extend(notes::noise(common));
+    }
     let mechanisms: Vec<_> = entries
         .iter()
         .zip(&protections)
         .map(|(entry, protection)|
         {
             let limiting = |reach| mechanism(protection.limiting(reach));
+            if by_noise
+            {
+                return format!("{}: {}, any C.", entry.name, limiting(Reach::Away));
+            }
             format!(
                 "{}: {} on the POCSAG side, {} on the opposite side, {} at C = {edge} dBm.",
                 entry.name,
@@ -189,10 +275,14 @@ pub fn comparison
     // The heading states the geometry, since the map applies the pattern.
     let dab = &common.study.dab;
     let attenuation = dab.axis_attenuation.value() + dab.vertical_attenuation.value();
-    let heading = format!(
-        "Limiting mechanism on the line of the two sites, antenna pattern attenuation {} dB",
-        number(attenuation, 1),
-    );
+    let heading = match mixed
+    {
+        true => "Limiting mechanism on the line of the two sites".to_owned(),
+        false => format!(
+            "Limiting mechanism on the line of the two sites, antenna pattern attenuation {} dB",
+            number(attenuation, 1),
+        ),
+    };
     figure.notes(&[
         (&heading, &mechanisms),
         ("Assumptions", &assumptions),
@@ -214,7 +304,10 @@ fn validity(entries: &[Entry], protections: &[Protection]) -> Vec<String>
             ("the blocking distance", protection.blocking),
             ("the coverage edge distance", protection.edge),
         ];
-        lines.push(notes::validity(entry, &limits, None));
+        // The I/N criterion gives one distance for both sides and any C.
+        let by_noise = entry.study.criterion.noise.is_some();
+        let limits = if by_noise { &limits[1..3] } else { &limits[..] };
+        lines.push(notes::validity(entry, limits, None));
     }
     if lines.windows(2).all(|pair| pair[0] == pair[1])
     {
@@ -253,7 +346,7 @@ mod tests
             change(&mut study);
             Entry::new("a", "b", "c", study).unwrap()
         }).collect();
-        comparison("t", "v", &entries, Palette::Ordered)
+        comparison("t", Some("v"), &entries, Palette::Ordered)
     }
 
     #[test]
@@ -266,5 +359,48 @@ mod tests
         assert_eq!(draw(&[]).unwrap_err(), FigureError::StudyCount(0));
         assert_eq!(draw(&[same; 4]).unwrap_err(), FigureError::StudyCount(4));
         assert!(draw(&[|_| (), |_| ()]).is_ok());
+    }
+
+    #[test]
+    fn states_the_inputs_of_studies_that_differ_by_more()
+    {
+        let moved: fn(&mut Study) = |study| study.separation = physics::Metres::new(2e3).unwrap();
+        let text = draw(&[|_| (), moved]).unwrap();
+        assert!(text.contains("differ between the studies: distance between the sites."));
+        assert!(text.contains("4.2 km apart") && text.contains("2 km apart"));
+        assert!(!text.contains("Only v changes"));
+    }
+
+    #[test]
+    fn an_equal_blocking_level_is_not_a_difference()
+    {
+        let tested: fn(&mut Study) = |study|
+        {
+            study.receiver.blocking.farthest = physics::Hertz::new(5e6).unwrap();
+        };
+        let text = draw(&[|_| (), tested]).unwrap();
+        assert!(text.contains("differ between the studies: blocking test range."));
+    }
+
+    #[test]
+    fn the_noise_limit_has_one_distance()
+    {
+        let limited: fn(&mut Study) = |study|
+        {
+            let (figure, ratio) = (Db::new(9.0).unwrap(), Db::new(-6.0).unwrap());
+            study.criterion.noise = Some(physics::NoiseLimit { figure, ratio });
+        };
+        let text = draw(&[limited, limited]).unwrap();
+        assert!(text.contains("I/N of -6 dB") && !text.contains("C/I of"));
+        assert!(!text.contains("hypothetical C"));
+        // The noise follows the bandwidth of each study.
+        let narrow: fn(&mut Study) = |study|
+        {
+            let (figure, ratio) = (Db::new(9.0).unwrap(), Db::new(-6.0).unwrap());
+            study.criterion.noise = Some(physics::NoiseLimit { figure, ratio });
+            study.pocsag.bandwidth = physics::Hertz::new(12.5e3).unwrap();
+        };
+        let text = draw(&[limited, narrow]).unwrap();
+        assert!(text.contains("-121.02 dBm") && text.contains("-124.03 dBm"));
     }
 }

@@ -58,9 +58,12 @@ input of slide 11, and checks the 3.2 m difference separately.
 | Check | Place |
 |---|---|
 | Case study, tolerance 0.1 dB and 1 m | `crates/physics/tests/case_study.rs` |
-| Each column of the three scenarios, of nine variants of the first and of the distance curves, against the oracle | `crates/scenarios/tests/reference.rs` |
+| Each column of the three scenarios, of nine variants of the first, of the mitigations and of the distance curves, against the oracle | `crates/scenarios/tests/reference.rs` |
+| Selectivity curve, I/N limit and distance, elevation, against the oracle, on test inputs without source | `crates/scenarios/tests/reference.rs` |
+| Selectivity integral against a sum of 200 000 slices, for curves that rise, dip or step | `crates/physics/src/selectivity.rs` |
+| Exported tables, byte for byte against `crates/export/tests/golden`: no change of the tool moves a number of the report unnoticed | `crates/export/tests/golden.rs` |
 | Distances of the numerical solver against the closed forms of `MODEL.md`, at three powers | `crates/physics/src/protection.rs` |
-| Exported tables of the tool, as written on disk, against the tables of the oracle, cell by cell. The two validity tables have no counterpart | `crates/export/tests/oracle.rs` |
+| Exported tables of the tool, as written on disk, against the tables of the oracle, cell by cell. The three validity tables have no counterpart | `crates/export/tests/oracle.rs` |
 | Distance and azimuth between the two sites against the Vincenty formula, within 1 m and 0.05 degrees | `crates/physics/src/geo.rs` |
 | Exclusion area of the map against the contours of the line of sites, 40 401 cells | `crates/physics/src/grid.rs` |
 | Loss, mask and margins monotonic over sweeps of distance and offset | next to the code |

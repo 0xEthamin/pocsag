@@ -8,7 +8,17 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+figures = { path = "../figures" }
+js-sys.workspace = true
 leptos.workspace = true
+physics = { path = "../physics" }
+scenarios = { path = "../scenarios" }
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+
+[dependencies.web-sys]
+workspace = true
+features = ["Blob", "File", "FileList", "HtmlAnchorElement", "HtmlElement", "HtmlInputElement", "Url"]
 
 [lints]
 workspace = true

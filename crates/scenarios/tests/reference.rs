@@ -14,7 +14,7 @@ use std::process::Command;
 use std::{env, fs, process};
 
 use physics::{Assessment, Case, Contour, Dbm, Limit, Mechanism, Metres, Model, Position, Reach};
-use physics::{Side, Study};
+use physics::{Db, Height, Hertz, NoiseLimit, SelectivityCurve, Side, Sight, Study};
 use scenarios::cases::{self, NamedStudy};
 
 /// Accepted difference with a value rounded to two decimals.
@@ -174,7 +174,7 @@ fn result(column: &str, study: &Study) -> Value
         "ci_far_m" => radius(ratio.away),
         "blk_m" => radius(protection.blocking),
         "edge_ci_m" => radius(protection.edge),
-        "c_cross_dbm" => model.crossover().value(),
+        "c_cross_dbm" => model.crossover().unwrap().value(),
         "limit_near" => return mechanism(protection.limiting(Reach::Towards)),
         "limit_far" => return mechanism(protection.limiting(Reach::Away)),
         "limit_edge_c" => return mechanism(protection.limiting(Reach::Edge)),
@@ -237,6 +237,12 @@ fn the_sensitivity_variants_match_the_oracle()
 }
 
 #[test]
+fn the_mitigations_match_the_oracle()
+{
+    compare(&Oracle::run("mitigations").table("mitigations.csv"), &cases::mitigations().unwrap());
+}
+
+#[test]
 fn the_curves_match_the_oracle()
 {
     let table = Oracle::run("curves").table("s1_curves.csv");
@@ -262,6 +268,43 @@ fn the_curves_match_the_oracle()
     }
 }
 
+/// Checks the inputs that no study of the report uses. The values are test
+/// inputs, without source.
+#[test]
+fn the_optional_inputs_match_the_oracle()
+{
+    let table = Oracle::run("options").table("options.csv");
+    let db = |value| Db::new(value).unwrap();
+    let reference = cases::reference().unwrap().study;
+    let mut curved = reference.clone();
+    let points = [(25e3, 70.0), (500e3, 80.0), (1.2e6, 95.0)];
+    let points = points.map(|(offset, value)| (Hertz::new(offset).unwrap(), db(value)));
+    curved.receiver.selectivity = SelectivityCurve::new(&points).unwrap();
+    let curved = Model::new(&curved).unwrap();
+    let mut limited = reference.clone();
+    limited.criterion.noise = Some(NoiseLimit { figure: db(9.0), ratio: db(-6.0) });
+    let limited = Model::new(&limited).unwrap();
+    let [mast, pager] = [120.0, 1.5].map(|height| Height::new(height).unwrap());
+    let sight = Sight::new(mast, pager, metres(565.0), reference.propagation);
+    assert_eq!(table.rows.len(), 7, "rows");
+    for row in &table.rows
+    {
+        let contours = curved.protection().interference;
+        let got = match row[0].as_str()
+        {
+            "curve S" => curved.emissions().rejection.value(),
+            "curve C/I near" => distance(contours.towards.contour).value(),
+            "curve C/I far" => distance(contours.away.contour).value(),
+            "noise I limit" => limited.noise().unwrap().limit.value(),
+            "noise distance" => distance(limited.protection().interference.away.contour).value(),
+            "elevation at 565 m" => sight.elevation,
+            "slant loss at 565 m" => sight.unapplied_loss.value(),
+            other => panic!("no counterpart for {other}"),
+        };
+        close(&row[1], got, 2e-4, &row[0]);
+    }
+}
+
 #[test]
 fn the_reference_values_match_the_oracle()
 {
@@ -283,7 +326,7 @@ fn the_reference_values_match_the_oracle()
     let sensitivity =
         slides.level_contour(slides.emissions().unwanted, reference.receiver.sensitivity);
     let one_km = metres(1000.0);
-    assert_eq!(table.rows.len(), 18, "rows");
+    assert_eq!(table.rows.len(), 20, "rows");
 
     for row in &table.rows
     {
@@ -306,6 +349,11 @@ fn the_reference_values_match_the_oracle()
             {
                 let level = mask_case_4.level(terms.offset, dbm(60.0)).unwrap();
                 (level - dbm(60.0)).value()
+            }
+            "mask case 1 at offset" => (terms.mask_level - reference.dab.conducted).value(),
+            "mask case 4 below case 1 at offset" =>
+            {
+                (terms.mask_level - mask_case_4.level(terms.offset, dbm(60.0)).unwrap()).value()
             }
             // Context for the report, outside the model.
             "block edge offsets from POCSAG, low"

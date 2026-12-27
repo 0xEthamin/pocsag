@@ -1,0 +1,64 @@
+case,scope,flags
+reference,whole study,none
+reference,oob_near_m,none
+reference,oob_far_m,none
+reference,ci_near_m,none
+reference,ci_far_m,none
+reference,blk_m,none
+reference,edge_ci_m,none
+mask case 3,whole study,none
+mask case 3,oob_near_m,none
+mask case 3,oob_far_m,none
+mask case 3,ci_near_m,none
+mask case 3,ci_far_m,none
+mask case 3,blk_m,none
+mask case 3,edge_ci_m,none
+mask case 4,whole study,none
+mask case 4,oob_near_m,none
+mask case 4,oob_far_m,none
+mask case 4,ci_near_m,none
+mask case 4,ci_far_m,none
+mask case 4,blk_m,none
+mask case 4,edge_ci_m,none
+EN 300 113 blocking,whole study,none
+EN 300 113 blocking,oob_near_m,none
+EN 300 113 blocking,oob_far_m,none
+EN 300 113 blocking,ci_near_m,none
+EN 300 113 blocking,ci_far_m,none
+EN 300 113 blocking,blk_m,none
+EN 300 113 blocking,edge_ci_m,none
+POCSAG site at 2.1 km,whole study,none
+POCSAG site at 2.1 km,oob_near_m,none
+POCSAG site at 2.1 km,oob_far_m,none
+POCSAG site at 2.1 km,ci_near_m,none
+POCSAG site at 2.1 km,ci_far_m,none
+POCSAG site at 2.1 km,blk_m,none
+POCSAG site at 2.1 km,edge_ci_m,none
+DAB+ at 250 W,whole study,none
+DAB+ at 250 W,oob_near_m,none
+DAB+ at 250 W,oob_far_m,none
+DAB+ at 250 W,ci_near_m,none
+DAB+ at 250 W,ci_far_m,none
+DAB+ at 250 W,blk_m,none
+DAB+ at 250 W,edge_ci_m,none
+DAB+ block 5B,whole study,offset outside the blocking test range
+DAB+ block 5B,oob_near_m,closer than d0 to the DAB+ transmitter
+DAB+ block 5B,oob_far_m,closer than d0 to the DAB+ transmitter
+DAB+ block 5B,ci_near_m,none
+DAB+ block 5B,ci_far_m,none
+DAB+ block 5B,blk_m,none
+DAB+ block 5B,edge_ci_m,none
+"EN 300 113 blocking, mask case 4",whole study,none
+"EN 300 113 blocking, mask case 4",oob_near_m,none
+"EN 300 113 blocking, mask case 4",oob_far_m,none
+"EN 300 113 blocking, mask case 4",ci_near_m,none
+"EN 300 113 blocking, mask case 4",ci_far_m,none
+"EN 300 113 blocking, mask case 4",blk_m,none
+"EN 300 113 blocking, mask case 4",edge_ci_m,none
+"EN 300 113 blocking, 250 W",whole study,none
+"EN 300 113 blocking, 250 W",oob_near_m,none
+"EN 300 113 blocking, 250 W",oob_far_m,none
+"EN 300 113 blocking, 250 W",ci_near_m,none
+"EN 300 113 blocking, 250 W",ci_far_m,none
+"EN 300 113 blocking, 250 W",blk_m,none
+"EN 300 113 blocking, 250 W",edge_ci_m,none

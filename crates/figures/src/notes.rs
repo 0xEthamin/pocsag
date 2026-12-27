@@ -5,7 +5,8 @@ use physics::{Domain, Emissions, Limit, Mechanism};
 use crate::entry::{Entry, distance, reach};
 
 /// Formats a number with at most `digits` decimals and no trailing zero.
-pub(crate) fn number(value: f64, digits: usize) -> String
+#[must_use]
+pub fn number(value: f64, digits: usize) -> String
 {
     let text = format!("{value:.digits$}");
     let text = match text.contains('.')
@@ -17,7 +18,8 @@ pub(crate) fn number(value: f64, digits: usize) -> String
 }
 
 /// Returns the name of a mechanism.
-pub(crate) fn mechanism(mechanism: Option<Mechanism>) -> &'static str
+#[must_use]
+pub fn mechanism(mechanism: Option<Mechanism>) -> &'static str
 {
     match mechanism
     {
@@ -28,6 +30,68 @@ pub(crate) fn mechanism(mechanism: Option<Mechanism>) -> &'static str
     }
 }
 
+/// Texts of the criterion on the interference.
+pub(crate) struct Rule
+{
+    /// Ratio that the criterion limits: `C/I` or `I/N`.
+    pub(crate) ratio: &'static str,
+    /// Value of the limit in dB, as text.
+    pub(crate) limit: String,
+}
+
+impl Rule
+{
+    /// Reads the selected criterion of a study.
+    pub(crate) fn new(entry: &Entry) -> Self
+    {
+        let criterion = entry.study.criterion;
+        let (ratio, limit) = match criterion.noise
+        {
+            Some(noise) => ("I/N", noise.ratio),
+            None => ("C/I", criterion.ratio),
+        };
+        Self { ratio, limit: number(limit.value(), 2) }
+    }
+
+    /// Returns the limit as an equality.
+    pub(crate) fn equality(&self) -> String
+    {
+        format!("{} = {} dB", self.ratio, self.limit)
+    }
+}
+
+/// Describes the I/N criterion, if the study uses it.
+pub(crate) fn noise(entry: &Entry) -> Option<String>
+{
+    let limit = entry.study.criterion.noise?;
+    let noise = entry.model.noise()?;
+    Some(format!(
+        "Criterion: I/N of {} dB or less, for any C. Noise {} dBm in {} kHz, with a noise figure \
+         of {} dB. The user gave both values, no source supports them.",
+        number(limit.ratio.value(), 2),
+        number(noise.level.value(), 2),
+        number(entry.study.pocsag.bandwidth.value() / 1e3, 1),
+        number(limit.figure.value(), 2),
+    ))
+}
+
+/// Describes the filter rejection.
+pub(crate) fn rejection(entry: &Entry) -> String
+{
+    let rejection = number(entry.model.emissions().rejection.value(), 2);
+    let curve = &entry.study.receiver.selectivity;
+    let last = curve.points().last().map_or(0.0, |(offset, _)| offset);
+    match curve.points().count()
+    {
+        1 => format!("S = {rejection} dB, flat over the block (assumption)"),
+        count => format!(
+            "S = {rejection} dB over the block, from a curve of {count} points whose last value \
+             holds beyond {} kHz (assumption)",
+            number(last / 1e3, 1),
+        ),
+    }
+}
+
 /// Describes the DAB+ transmitter.
 pub(crate) fn transmitter(entry: &Entry) -> String
 {
@@ -35,7 +99,7 @@ pub(crate) fn transmitter(entry: &Entry) -> String
     format!(
         "DAB+ transmitter: {} W conducted, net gain {} dBi, EIRP {} dBm. \
          Unwanted emissions at the limit of the mask ({}), not measured.",
-        number(watts, 0),
+        number(watts, 3),
         number(entry.study.dab.gain.value(), 2),
         number(entry.model.emissions().eirp.value(), 2),
         entry.mask,
@@ -47,13 +111,14 @@ pub(crate) fn wanted(entry: &Entry) -> String
 {
     let pocsag = &entry.study.pocsag;
     let watts = 10.0_f64.powf((pocsag.power.value() - 30.0) / 10.0);
+    let gain = entry.study.receiver.gain.value();
     format!(
-        "POCSAG transmitter: {} W, gain {} dBi, EIRP {} dBm. Receive antenna {} dBi, no loss \
-         (assumption).",
+        "POCSAG transmitter: {} W, gain {} dBi, EIRP {} dBm. Receive antenna {} dBi, {}.",
         number(watts, 1),
         number(pocsag.gain.value(), 2),
         number(entry.model.wanted_eirp().value(), 2),
-        number(entry.study.receiver.gain.value(), 2),
+        number(gain, 2),
+        if gain == 0.0 { "no loss (assumption)" } else { "losses included" },
     )
 }
 
@@ -61,11 +126,25 @@ pub(crate) fn wanted(entry: &Entry) -> String
 pub(crate) fn receiver(entry: &Entry) -> String
 {
     format!(
-        "Receiver: {}. Filter rejection S = {} dB, flat over the block (assumption). \
+        "Receiver: {}. Filter rejection {}. \
          Blocking level {} dBm, absolute for any wanted level (assumption).",
         entry.receiver,
-        number(entry.model.emissions().rejection.value(), 1),
-        number(entry.study.receiver.blocking.level.value(), 1),
+        rejection(entry),
+        number(entry.study.receiver.blocking.level.value(), 2),
+    )
+}
+
+/// Describes the frequencies and the sensitivity.
+pub(crate) fn channels(entry: &Entry) -> String
+{
+    let (dab, pocsag) = (&entry.study.dab, &entry.study.pocsag);
+    format!(
+        "DAB+ block of {} MHz at {} MHz. POCSAG channel of {} kHz at {} MHz. Sensitivity {} dBm.",
+        number(dab.bandwidth.value() / 1e6, 4),
+        number(dab.centre.value() / 1e6, 4),
+        number(pocsag.bandwidth.value() / 1e3, 2),
+        number(pocsag.frequency.value() / 1e6, 4),
+        number(entry.study.receiver.sensitivity.value(), 2),
     )
 }
 
@@ -96,11 +175,15 @@ pub(crate) fn line_of_sites(entry: &Entry) -> String
 }
 
 /// Returns the flags that concern the whole study.
-pub(crate) fn study_flags(emissions: &Emissions) -> Vec<&'static str>
+#[must_use]
+pub fn study_flags(emissions: &Emissions) -> Vec<&'static str>
 {
     let flags =
     [
-        (emissions.rejection_extrapolated, "block closer than the selectivity test spacing"),
+        (
+            emissions.rejection_extrapolated,
+            "block starts before the selectivity curve or inside the channel",
+        ),
         (emissions.blocking_extrapolated, "offset outside the blocking test range"),
         (emissions.mask_reading_coarse, "mask read at the channel centre only, error above 0.1 dB"),
     ];
@@ -108,7 +191,8 @@ pub(crate) fn study_flags(emissions: &Emissions) -> Vec<&'static str>
 }
 
 /// Returns the flags that concern a point.
-pub(crate) fn point_flags(domain: Domain) -> Vec<&'static str>
+#[must_use]
+pub fn point_flags(domain: Domain) -> Vec<&'static str>
 {
     let flags =
     [

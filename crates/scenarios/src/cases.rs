@@ -1,6 +1,8 @@
 //! Studies of the report. `docs/ASSUMPTIONS.md` gives the source of each value.
 
-use physics::{Db, Dbm, EmissionMask, Hertz, LogDistance, PhysicsError, Study, defaults};
+use physics::{Db, Dbm, EmissionMask, Hertz, LogDistance, Metres, PhysicsError};
+use physics::{SelectivityCurve, Study};
+use physics::defaults;
 
 /// Receiver of the first two scenarios.
 const BASELINE: &str = "EN 300 224-1 base station limits, applied to a pager (assumption)";
@@ -14,6 +16,12 @@ const VARIANT: &str = "sensitivity variant, not the limits of a standard as such
 
 /// Emission mask of the reference case.
 const MASK_1: &str = "EN 302 077 case 1";
+
+/// Emission mask of the filtered transmitter.
+const MASK_4: &str = "EN 302 077 case 4";
+
+/// Points of `MASK_4` (clause 4.2.5.2, table 5, medium power column).
+const POINTS_4: [(f64, f64); 4] = [(0.77e6, 26.0), (0.97e6, 78.0), (2.2e6, 126.0), (3e6, 126.0)];
 
 /// Study with the texts that present it.
 #[derive(Clone, Debug, PartialEq)]
@@ -63,7 +71,7 @@ fn receiver
 {
     named(name, VARIANT, |study|
     {
-        study.receiver.selectivity = Db::new(selectivity)?;
+        study.receiver.selectivity = SelectivityCurve::flat(Db::new(selectivity)?)?;
         study.receiver.blocking.level = Dbm::new(blocking)?;
         Ok(())
     })
@@ -74,7 +82,7 @@ fn filter_only(name: &'static str, selectivity: f64) -> Result<NamedStudy, Physi
 {
     named(name, VARIANT, |study|
     {
-        study.receiver.selectivity = Db::new(selectivity)?;
+        study.receiver.selectivity = SelectivityCurve::flat(Db::new(selectivity)?)?;
         study.receiver.blocking = defaults::en_300_113_blocking()?;
         Ok(())
     })
@@ -107,6 +115,26 @@ fn required(name: &'static str, ratio: f64) -> Result<NamedStudy, PhysicsError>
     named(name, BASELINE, |study|
     {
         study.criterion.ratio = Db::new(ratio)?;
+        Ok(())
+    })
+}
+
+/// Names the reference study with another distance between the sites, in metres.
+fn separated(name: &'static str, separation: f64) -> Result<NamedStudy, PhysicsError>
+{
+    named(name, BASELINE, |study|
+    {
+        study.separation = Metres::new(separation)?;
+        Ok(())
+    })
+}
+
+/// Names the reference study with another DAB+ centre frequency, in Hz.
+fn centred(name: &'static str, centre: f64) -> Result<NamedStudy, PhysicsError>
+{
+    named(name, BASELINE, |study|
+    {
+        study.dab.centre = Hertz::new(centre)?;
         Ok(())
     })
 }
@@ -208,8 +236,37 @@ pub fn sensitivity() -> Result<Vec<NamedStudy>, PhysicsError>
 /// None in practice: the constructors accept each value.
 pub fn mask_case_4() -> Result<NamedStudy, PhysicsError>
 {
-    let points = [(0.77e6, 26.0), (0.97e6, 78.0), (2.2e6, 126.0), (3e6, 126.0)];
-    masked(named("mask case 4", BASELINE, |_| Ok(()))?, "EN 302 077 case 4", &points)
+    masked(named("mask case 4", BASELINE, |_| Ok(()))?, MASK_4, &POINTS_4)
+}
+
+/// Returns the reference case followed by the mitigations, alone then combined.
+///
+/// # Errors
+///
+/// None in practice: the constructors accept each value.
+pub fn mitigations() -> Result<Vec<NamedStudy>, PhysicsError>
+{
+    let mut quieter = second_receiver("EN 300 113 blocking, 250 W")?;
+    quieter.study.dab.conducted = Dbm::from_watts(250.0)?;
+    Ok(vec![
+        named("reference", BASELINE, |_| Ok(()))?,
+        mask_case_3()?,
+        mask_case_4()?,
+        second_receiver("EN 300 113 blocking")?,
+        separated("POCSAG site at 2.1 km", 2100.0)?,
+        powered("DAB+ at 250 W", 250.0)?,
+        centred("DAB+ block 5B", 176.64e6)?,
+        masked(second_receiver("EN 300 113 blocking, mask case 4")?, MASK_4, &POINTS_4)?,
+        quieter,
+    ])
+}
+
+/// Returns the reference case with the mask of case 3 of EN 302 077 clause
+/// 4.2.5.2, table 4, medium power column.
+fn mask_case_3() -> Result<NamedStudy, PhysicsError>
+{
+    let points = [(0.77e6, 26.0), (0.97e6, 71.0), (2.2e6, 126.0), (3e6, 126.0)];
+    masked(named("mask case 3", BASELINE, |_| Ok(()))?, "EN 302 077 case 3", &points)
 }
 
 /// Returns the inputs of the course case study: a required C/I of 0 dB and the
@@ -227,6 +284,8 @@ pub fn case_study() -> Result<NamedStudy, PhysicsError>
 #[cfg(test)]
 mod tests
 {
+    use physics::Model;
+
     use super::*;
 
     #[test]
@@ -235,6 +294,20 @@ mod tests
         assert_eq!(reference().unwrap().mask, "EN 302 077 case 1");
         assert_eq!(mask_case_4().unwrap().mask, "EN 302 077 case 4");
         assert_eq!(case_study().unwrap().mask, "level rounded on slide 11");
+        let masks: Vec<_> = mitigations().unwrap().iter().map(|named| named.mask).collect();
+        let (one, three, four) = ("EN 302 077 case 1", "EN 302 077 case 3", "EN 302 077 case 4");
+        assert_eq!(masks, [one, three, four, one, one, one, one, four, one]);
+    }
+
+    #[test]
+    fn block_5b_leaves_the_blocking_test_range()
+    {
+        for NamedStudy { name, study, .. } in mitigations().unwrap()
+        {
+            let model = Model::new(&study).unwrap();
+            let extrapolated = model.emissions().blocking_extrapolated;
+            assert_eq!(extrapolated, name == "DAB+ block 5B", "{name}");
+        }
     }
 
     #[test]

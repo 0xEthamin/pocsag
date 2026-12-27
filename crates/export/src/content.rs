@@ -34,6 +34,7 @@ pub(crate) fn tables() -> Result<Vec<File>, FigureError>
     let named = [cases::reference()?].into_iter().chain(cases::powers()?);
     let scenarios = entries(named.chain(cases::receivers()?))?;
     let sensitivity = entries(cases::sensitivity()?)?;
+    let mitigations = entries(cases::mitigations()?)?;
     let reference = entry(cases::reference()?)?;
     let mut maps = Vec::with_capacity(2 * scenarios.len());
     for entry in &scenarios
@@ -50,6 +51,8 @@ pub(crate) fn tables() -> Result<Vec<File>, FigureError>
         ("scenarios_validity.csv", tables::validity(&scenarios)),
         ("sensitivity.csv", tables::studies(&sensitivity)?),
         ("sensitivity_validity.csv", tables::validity(&sensitivity)),
+        ("mitigations.csv", tables::studies(&mitigations)?),
+        ("mitigations_validity.csv", tables::validity(&mitigations)),
         ("s1_curves.csv", tables::curve(&reference)?),
         ("reference.csv", tables::reference(&reference, &slides, &mask_case_4)?),
         ("map.csv", tables::areas(&maps)),
@@ -76,7 +79,7 @@ pub(crate) fn figures() -> Result<Vec<File>, FigureError>
             "s2_powers.svg",
             figures::comparison(
                 "S2: protection distances for three DAB+ powers",
-                "the conducted DAB+ power",
+                Some("the conducted DAB+ power"),
                 &powers,
                 Palette::Ordered,
             )?,
@@ -85,7 +88,7 @@ pub(crate) fn figures() -> Result<Vec<File>, FigureError>
             "s3_receivers.svg",
             figures::comparison(
                 "S3: protection distances for two receiver blocking levels",
-                "the blocking level (-37 dBm, then -23 dBm)",
+                Some("the blocking level (-37 dBm, then -23 dBm)"),
                 &receivers,
                 Palette::Distinct,
             )?,

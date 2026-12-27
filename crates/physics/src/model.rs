@@ -4,12 +4,8 @@ use crate::error::PhysicsError;
 use crate::pattern::{HorizontalPattern, Position};
 use crate::propagation::LogDistance;
 use crate::solver::{Contour, first_compliant};
-use crate::study::{Criterion, Receiver, Study};
+use crate::study::{Criterion, NoiseLimit, Receiver, Study};
 use crate::units::{Db, Dbm, Hertz, Metres, power_sum};
-
-/// Channel spacing of the adjacent channel selectivity test, in Hz
-/// (EN 300 224-1 clause 8.2.6.3, table 9).
-const SELECTIVITY_SPACING: f64 = 25e3;
 
 /// Largest gap between the mask read at the channel centre and its integral, in
 /// dB. The case study is reproduced within the same tolerance.
@@ -41,7 +37,8 @@ pub struct Emissions
     pub bandwidth_correction: Db,
     /// EIRP of the unwanted emissions in the POCSAG channel.
     pub unwanted: Dbm,
-    /// Equivalent filter rejection S: selectivity plus required C/I.
+    /// Equivalent filter rejection S over the block: selectivity plus required
+    /// C/I.
     pub rejection: Db,
     /// EIRP equivalent of the DAB+ block after the receiver filter.
     pub selectivity: Dbm,
@@ -51,14 +48,25 @@ pub struct Emissions
     pub aclr: Db,
     /// Adjacent channel interference ratio of the pair.
     pub acir: Db,
-    /// The block comes closer to the channel than the spacing of the
-    /// selectivity test, so `rejection` is out of its domain.
+    /// The block starts closer to the channel than the first point of the
+    /// selectivity curve, or inside the channel, so `rejection` is out of its
+    /// domain.
     pub rejection_extrapolated: bool,
     /// The offset lies outside the test that defines the blocking level.
     pub blocking_extrapolated: bool,
     /// The mask level at the channel centre differs from the mean over the
     /// channel by more than 0.1 dB, or the channel leaves the mask.
     pub mask_reading_coarse: bool,
+}
+
+/// Thermal noise of the receiver, for the I/N criterion.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Noise
+{
+    /// Noise power in the POCSAG channel, noise figure included.
+    pub level: Dbm,
+    /// Highest total interference that the criterion allows.
+    pub limit: Dbm,
 }
 
 /// Source of the wanted signal at a point.
@@ -93,7 +101,7 @@ pub enum Side
     Away,
 }
 
-/// Wanted level of the C/I criterion.
+/// Wanted level at the receiver.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Case
 {
@@ -148,8 +156,13 @@ pub struct Assessment
     pub wanted: Dbm,
     /// C/I: `wanted` over `interference`.
     pub ratio: Db,
-    /// C/I minus the required ratio. The criterion fails below zero.
+    /// C/I minus the required ratio.
     pub ratio_margin: Db,
+    /// I/N: `interference` over the noise, if the study has an I/N limit.
+    pub noise_ratio: Option<Db>,
+    /// Margin of the selected criterion on `interference`: C/I, or I/N if the
+    /// study has a limit. The criterion fails below zero.
+    pub interference_margin: Db,
     /// Blocking level minus `dab`. The criterion fails below zero.
     pub blocking_margin: Db,
     /// Limits of the model at this point.
@@ -158,11 +171,11 @@ pub struct Assessment
 
 impl Assessment
 {
-    /// Tells whether the C/I criterion fails.
+    /// Tells whether the selected criterion on the interference fails.
     #[must_use]
-    pub fn ratio_fails(&self) -> bool
+    pub fn interference_fails(&self) -> bool
     {
-        self.ratio_margin.value() < 0.0
+        self.interference_margin.value() < 0.0
     }
 
     /// Tells whether the blocking criterion fails.
@@ -177,14 +190,14 @@ impl Assessment
     #[must_use]
     pub fn exclusion(&self) -> Option<Mechanism>
     {
-        (self.ratio_fails() || self.blocking_fails()).then(|| self.limiting())
+        (self.interference_fails() || self.blocking_fails()).then(|| self.limiting())
     }
 
     /// Returns the mechanism with the lowest margin.
     #[must_use]
     pub fn limiting(&self) -> Mechanism
     {
-        if self.blocking_margin < self.ratio_margin
+        if self.blocking_margin < self.interference_margin
         {
             Mechanism::Blocking
         }
@@ -209,7 +222,7 @@ pub(crate) fn in_channel(unwanted: Dbm, selectivity: Dbm) -> Mechanism
 }
 
 /// Validated study, ready to evaluate points.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Model
 {
     emissions: Emissions,
@@ -217,6 +230,7 @@ pub struct Model
     receiver: Receiver,
     propagation: LogDistance,
     criterion: Criterion,
+    noise: Option<Noise>,
     separation: Metres,
     pattern: HorizontalPattern,
     axis_attenuation: Db,
@@ -229,7 +243,7 @@ impl Model
     ///
     /// # Errors
     ///
-    /// Rejects a value out of range, a negative attenuation, selectivity or
+    /// Rejects a value out of range, a negative attenuation, noise figure or
     /// rejection, a path loss at another frequency than the POCSAG channel, an
     /// offset outside the mask and a conducted power without mask column.
     pub fn new(study: &Study) -> Result<Self, PhysicsError>
@@ -239,12 +253,12 @@ impl Model
         {
             return Err(PhysicsError::FrequencyMismatch);
         }
-        let selectivity = receiver.selectivity.attenuation("selectivity (dB)")?;
         for power in [receiver.sensitivity, receiver.blocking.level, criterion.edge_wanted]
         {
             power.checked()?;
         }
         let ratio = Db::new(criterion.ratio.value())?;
+        let noise = criterion.noise.map(|limit| noise(limit, pocsag.bandwidth)).transpose()?;
         let offset = (dab.centre.value() - pocsag.frequency.value()).abs();
         let offset = Hertz::new(offset).map_err(|_| PhysicsError::OffsetOutsideMask(offset))?;
         let edge_offset = offset.value() - dab.bandwidth.value() / 2.0;
@@ -257,8 +271,11 @@ impl Model
             .mask
             .integrated_level(offset, pocsag.bandwidth, dab.conducted)
             .is_ok_and(|level| (level - in_channel).value().abs() < MASK_READING_TOLERANCE);
+        let half_channel = pocsag.bandwidth.value() / 2.0;
+        let nearest = receiver.selectivity.nearest().max(half_channel);
         let tested = receiver.blocking.nearest..=receiver.blocking.farthest;
         let unwanted = in_channel + dab.gain;
+        let selectivity = receiver.selectivity.over_block(offset, dab.bandwidth);
         let rejection = (selectivity + ratio).attenuation("filter rejection (dB)")?;
         let filtered = eirp - rejection;
         let interference = power_sum(unwanted, [filtered]);
@@ -276,14 +293,15 @@ impl Model
                 interference,
                 aclr: eirp - unwanted,
                 acir: eirp - interference,
-                rejection_extrapolated: edge_offset < SELECTIVITY_SPACING,
+                rejection_extrapolated: edge_offset < nearest,
                 blocking_extrapolated: !tested.contains(&offset),
                 mask_reading_coarse: !accurate,
             },
             wanted_eirp: pocsag.power.checked()? + pocsag.gain,
-            receiver: *receiver,
+            receiver: receiver.clone(),
             propagation: *propagation,
             criterion: *criterion,
+            noise,
             separation: *separation,
             pattern: dab.pattern,
             axis_attenuation: dab.axis_attenuation.attenuation("pattern attenuation (dB)")?,
@@ -307,11 +325,20 @@ impl Model
         self.wanted_eirp
     }
 
-    /// Returns the wanted level above which blocking fails before C/I.
+    /// Returns the noise of the receiver, if the study has an I/N limit.
     #[must_use]
-    pub fn crossover(&self) -> Dbm
+    pub fn noise(&self) -> Option<Noise>
     {
-        self.receiver.blocking.level - self.emissions.acir + self.criterion.ratio
+        self.noise
+    }
+
+    /// Returns the wanted level above which blocking fails before C/I, or
+    /// `None` if the I/N criterion replaces C/I.
+    #[must_use]
+    pub fn crossover(&self) -> Option<Dbm>
+    {
+        let level = self.receiver.blocking.level - self.emissions.acir + self.criterion.ratio;
+        self.noise.is_none().then_some(level)
     }
 
     /// Evaluates a receiver position.
@@ -333,6 +360,7 @@ impl Model
         let dab = received(self.emissions.eirp);
         let interference = received(self.emissions.interference);
         let ratio = wanted - interference;
+        let ratio_margin = ratio - self.criterion.ratio;
         Assessment
         {
             dab_loss,
@@ -344,7 +372,11 @@ impl Model
             interference,
             wanted,
             ratio,
-            ratio_margin: ratio - self.criterion.ratio,
+            ratio_margin,
+            noise_ratio: self.noise.map(|noise| interference - noise.level),
+            interference_margin: self
+                .noise
+                .map_or(ratio_margin, |noise| noise.limit - interference),
             blocking_margin: self.receiver.blocking.level - dab,
             domain: Domain
             {
@@ -389,21 +421,27 @@ impl Model
         first_compliant(&margin, Metres::MIN, Metres::MAX)
     }
 
-    /// Returns the distance where C over a term of [`Emissions`] rises to the
-    /// required ratio, in the geometry of the two sites.
-    pub(crate) fn ratio_contour(&self, eirp: Dbm, side: Side) -> Contour
+    /// Returns the distance where a term of [`Emissions`], alone, meets the
+    /// selected criterion, in the geometry of the two sites.
+    pub(crate) fn interference_contour(&self, eirp: Dbm, side: Side) -> Contour
     {
+        if let Some(noise) = self.noise
+        {
+            return self.level_contour(eirp, noise.limit);
+        }
         // Both margins differ by the excess of `interference` over the term.
         let excess = self.emissions.interference - eirp;
-        let margin = |x| self.on_axis(side, x, Case::Geometry).ratio_margin + excess;
+        let margin = |x| self.on_axis(side, x, Case::Geometry).interference_margin + excess;
         first_compliant(&margin, Metres::MIN, self.farthest(side))
     }
 
-    /// Returns the end of the search range of the C/I contours.
+    /// Returns the end of the search range of the interference contours.
     pub(crate) fn farthest(&self, side: Side) -> Metres
     {
         match side
         {
+            // The I/N criterion ignores the POCSAG transmitter.
+            _ if self.noise.is_some() => Metres::MAX,
             Side::Towards => Metres::at_least_min(self.separation.value() - Metres::MIN.value()),
             Side::Away => Metres::MAX,
         }
@@ -446,11 +484,19 @@ impl Model
     }
 }
 
+/// Computes the noise in a channel and the interference that a limit allows.
+fn noise(limit: NoiseLimit, bandwidth: Hertz) -> Result<Noise, PhysicsError>
+{
+    let level = Dbm::thermal_noise(bandwidth) + limit.figure.attenuation("noise figure (dB)")?;
+    Ok(Noise { level, limit: level + Db::new(limit.ratio.value())? })
+}
+
 #[cfg(test)]
 mod tests
 {
     use super::*;
     use crate::defaults;
+    use crate::selectivity::SelectivityCurve;
     use crate::units::Dbi;
 
     /// Builds the model of the reference study after a change.
@@ -498,7 +544,7 @@ mod tests
         close(terms.aclr.value(), 64.5220);
         close(terms.acir.value(), 64.3307);
         close((terms.eirp - terms.interference).value(), terms.acir.value());
-        close(model.crossover().value(), -37.0 - 64.3307 + 8.0);
+        close(model.crossover().unwrap().value(), -37.0 - 64.3307 + 8.0);
         assert!(!terms.rejection_extrapolated);
     }
 
@@ -520,6 +566,60 @@ mod tests
         };
         assert!(!at_bandwidth(1.956e6));
         assert!(at_bandwidth(1.957e6));
+    }
+
+    #[test]
+    fn a_curve_moves_the_rejection_and_its_domain()
+    {
+        let khz = |offset: f64| Hertz::new(offset * 1e3).unwrap();
+        let with = |points: &[(Hertz, Db)]|
+        {
+            let curve = SelectivityCurve::new(points).unwrap();
+            *model(|study| study.receiver.selectivity = curve).unwrap().emissions()
+        };
+        // The block spans 235 kHz to 1771 kHz from the channel. Two equal
+        // halves of 60 dB and 80 dB leak like 62.967 dB. The step lasts 1 Hz.
+        let step = [(khz(1003.0), db(60.0)), (Hertz::new(1_003_001.0).unwrap(), db(80.0))];
+        close(with(&step).rejection.value(), 62.967 + 8.0);
+        assert!(with(&step).rejection_extrapolated);
+        assert!(!with(&[(khz(235.0), db(70.0))]).rejection_extrapolated);
+        assert!(with(&[(khz(235.1), db(70.0))]).rejection_extrapolated);
+        // The block starts 3 kHz from the centre of a channel of 25 kHz.
+        let inside = model(|study|
+        {
+            study.dab.bandwidth = khz(2000.0);
+            let curve = SelectivityCurve::new(&[(khz(1.0), db(0.0)), (khz(25.0), db(70.0))]);
+            study.receiver.selectivity = curve.unwrap();
+        });
+        assert!(inside.unwrap().emissions().rejection_extrapolated);
+    }
+
+    #[test]
+    fn the_noise_limit_replaces_the_required_ratio()
+    {
+        let limited = model(|study|
+        {
+            study.criterion.noise = Some(NoiseLimit { figure: db(9.0), ratio: db(-6.0) });
+        })
+        .unwrap();
+        let reference = model(|_| ()).unwrap();
+        let noise = limited.noise().unwrap();
+        close(noise.level.value(), -174.0 + 43.9794 + 9.0);
+        close(noise.limit.value(), noise.level.value() - 6.0);
+        assert_eq!((reference.noise(), limited.crossover()), (None, None));
+        assert_eq!(limited.emissions(), reference.emissions());
+        for case in [Case::Geometry, Case::Edge]
+        {
+            let point = limited.on_axis(Side::Away, metres(500.0), case);
+            let other = reference.on_axis(Side::Away, metres(500.0), case);
+            close(point.noise_ratio.unwrap().value(), (point.interference - noise.level).value());
+            close(
+                point.interference_margin.value(),
+                -6.0 - point.noise_ratio.unwrap().value(),
+            );
+            assert_eq!(point.ratio_margin, other.ratio_margin);
+            assert_eq!((other.noise_ratio, other.interference_margin), (None, other.ratio_margin));
+        }
     }
 
     #[test]
@@ -569,8 +669,11 @@ mod tests
     fn rejects_inconsistent_studies()
     {
         let negative = db(-1.0);
-        let selectivity = model(|study| study.receiver.selectivity = negative);
-        assert_eq!(rejected(&selectivity), "selectivity (dB)");
+        let limit = |figure, ratio| Some(NoiseLimit { figure, ratio });
+        let figure = model(|study| study.criterion.noise = limit(negative, negative));
+        assert_eq!(rejected(&figure), "noise figure (dB)");
+        let noise = model(|study| study.criterion.noise = limit(db(0.0), db(-1000.0) - db(1.0)));
+        assert_eq!(rejected(&noise), "ratio (dB)");
         assert!(model(|study| study.criterion.ratio = db(-70.0)).is_ok());
         let rejection = model(|study| study.criterion.ratio = db(-70.1));
         assert_eq!(rejected(&rejection), "filter rejection (dB)");
@@ -620,7 +723,10 @@ mod tests
         [
             |study, attenuation| study.dab.axis_attenuation = attenuation,
             |study, attenuation| study.dab.vertical_attenuation = attenuation,
-            |study, attenuation| study.receiver.selectivity = attenuation,
+            |study, attenuation|
+            {
+                study.receiver.selectivity = SelectivityCurve::flat(attenuation).unwrap();
+            },
         ];
         for change in changes
         {
@@ -675,7 +781,12 @@ mod tests
         let exclusion = |ratio, blocking|
         {
             let margins =
-                Assessment { ratio_margin: db(ratio), blocking_margin: db(blocking), ..point };
+                Assessment
+                {
+                    interference_margin: db(ratio),
+                    blocking_margin: db(blocking),
+                    ..point
+                };
             margins.exclusion()
         };
         assert_eq!(exclusion(0.0, 0.0), None);
@@ -743,8 +854,9 @@ mod tests
         for (margin, fails) in [(-0.1, true), (0.0, false), (0.1, false)]
         {
             let margin = db(margin);
-            let point = Assessment { ratio_margin: margin, blocking_margin: margin, ..point };
-            assert_eq!(point.ratio_fails(), fails);
+            let point =
+                Assessment { interference_margin: margin, blocking_margin: margin, ..point };
+            assert_eq!(point.interference_fails(), fails);
             assert_eq!(point.blocking_fails(), fails);
         }
     }
@@ -757,7 +869,7 @@ mod tests
         {
             let point = Assessment
             {
-                ratio_margin: db(ratio),
+                interference_margin: db(ratio),
                 blocking_margin: db(blocking),
                 unwanted: Dbm::new(unwanted).unwrap(),
                 selectivity: Dbm::new(selectivity).unwrap(),

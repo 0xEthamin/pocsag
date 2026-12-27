@@ -3,6 +3,7 @@
 use crate::mask::EmissionMask;
 use crate::pattern::HorizontalPattern;
 use crate::propagation::LogDistance;
+use crate::selectivity::SelectivityCurve;
 use crate::units::{Db, Dbi, Dbm, Hertz, Metres};
 
 /// DAB+ transmitter and its antenna system.
@@ -54,27 +55,41 @@ pub struct Blocking
 }
 
 /// POCSAG receiver.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Receiver
 {
     /// Lowest wanted level that the receiver decodes.
     pub sensitivity: Dbm,
     /// Antenna gain minus losses.
     pub gain: Dbi,
-    /// Adjacent channel selectivity, as the ETSI test defines it.
-    pub selectivity: Db,
+    /// Selectivity against the offset, as the ETSI adjacent channel test
+    /// defines it.
+    pub selectivity: SelectivityCurve,
     /// Blocking limit.
     pub blocking: Blocking,
+}
+
+/// Limit of the interference relative to the thermal noise of the receiver.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NoiseLimit
+{
+    /// Noise figure of the receiver.
+    pub figure: Db,
+    /// Highest ratio of the total interference to the noise.
+    pub ratio: Db,
 }
 
 /// Protection criterion.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Criterion
 {
-    /// Required ratio of the wanted signal to the total interference.
+    /// Required ratio of the wanted signal to the total interference. It also
+    /// sets the filter rejection, whatever the selected criterion.
     pub ratio: Db,
     /// Wanted level of a receiver at the edge of coverage.
     pub edge_wanted: Dbm,
+    /// I/N limit. It replaces the C/I criterion when present.
+    pub noise: Option<NoiseLimit>,
 }
 
 /// Complete set of inputs. [`crate::Model::new`] validates it.

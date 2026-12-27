@@ -4,7 +4,7 @@ use physics::{Assessment, Case, Metres, Side};
 
 use crate::entry::{Entry, distance, reach};
 use crate::error::FigureError;
-use crate::notes;
+use crate::notes::{self, Rule};
 use crate::plot::{Axis, Plot};
 use crate::svg::{AQUA, BLUE, Figure, INK, Item, Key, MUTED, ORANGE, VIOLET};
 
@@ -69,24 +69,33 @@ fn axis<'a>(label: &'a str, curves: &[&[(f64, f64)]], thresholds: &[f64], step: 
 pub fn levels(entry: &Entry) -> Result<String, FigureError>
 {
     let points = sweep(entry, Side::Towards)?;
+    let rule = Rule::new(entry);
+    let noise = entry.model.noise().map(|noise| noise.limit.value());
     let required = entry.study.criterion.ratio.value();
-    let ratio = notes::number(required, 1);
     let blocking = entry.study.receiver.blocking.level.value();
     let sensitivity = entry.study.receiver.sensitivity.value();
     let dab = curve(&points, |point| point.dab.value());
     let wanted = curve(&points, |point| point.wanted.value());
-    let allowed = curve(&points, |point| point.wanted.value() - required);
+    let allowed = curve(&points, |point|
+    {
+        noise.unwrap_or(point.wanted.value() - required)
+    });
     let interference = curve(&points, |point| point.interference.value());
     let selectivity = curve(&points, |point| point.selectivity.value());
 
+    let allowed_name = match noise
+    {
+        Some(limit) => format!("{} dBm", notes::number(limit, 2)),
+        None => format!("C - {} dB", rule.limit),
+    };
     let mut figure = Figure::new(
         &format!("{}: received levels between the two sites", entry.name),
         &format!(
-            "The C/I criterion fails where the total interference exceeds C - {ratio} dB. \
+            "The {} criterion fails where the total interference exceeds {allowed_name}. \
              Blocking fails where the DAB+ power exceeds its threshold.",
+            rule.ratio,
         ),
     );
-    let allowed_name = format!("C - {ratio} dB");
     let items: [Item; 6] =
     [
         (SOLID, BLUE, "Received DAB+ power"),
@@ -101,8 +110,8 @@ pub fn levels(entry: &Entry) -> Result<String, FigureError>
     let curves: [&[_]; 5] = [&dab, &wanted, &allowed, &interference, &selectivity];
     let y = axis("Level (dBm)", &curves, &[blocking, sensitivity], 20.0);
     let mut plot = Plot::new(&mut figure, Axis::distance(DISTANCE, first, last), y);
-    plot.threshold(&mut figure, blocking, &format!("Blocking {} dBm", notes::number(blocking, 1)));
-    let name = format!("Sensitivity {} dBm", notes::number(sensitivity, 1));
+    plot.threshold(&mut figure, blocking, &format!("Blocking {} dBm", notes::number(blocking, 2)));
+    let name = format!("Sensitivity {} dBm", notes::number(sensitivity, 2));
     plot.threshold(&mut figure, sensitivity, &name);
     plot.curve(&mut figure, &selectivity, AQUA, false, "Selectivity part of I");
     plot.curve(&mut figure, &interference, ORANGE, false, "Total I");
@@ -116,7 +125,7 @@ pub fn levels(entry: &Entry) -> Result<String, FigureError>
     if let Some(x) = distance(near).filter(shown)
     {
         let level = entry.model.on_axis(Side::Towards, Metres::new(x)?, Case::Geometry);
-        let text = format!("C/I = {ratio} dB: {}, POCSAG side", reach(near));
+        let text = format!("{}: {}, POCSAG side", rule.equality(), reach(near));
         let at = (x, level.interference.value());
         plot.mark(&mut figure, at, ORANGE, (10.0, -52.0), &text);
     }
@@ -128,13 +137,16 @@ pub fn levels(entry: &Entry) -> Result<String, FigureError>
     plot.finish(&mut figure);
     let mut assumptions = assumptions(entry);
     assumptions.push(format!(
-        "On the opposite side, not drawn, the C/I criterion holds from {}.",
+        "On the opposite side, not drawn, the {} criterion holds from {}.",
+        rule.ratio,
         reach(protection.interference.away),
     ));
+    let [near_name, far_name] = ["POCSAG side", "opposite side"]
+        .map(|side| format!("the {} distance, {side}", rule.ratio));
     let limits =
     [
-        ("the C/I distance, POCSAG side", near),
-        ("the C/I distance, opposite side", protection.interference.away),
+        (near_name.as_str(), near),
+        (far_name.as_str(), protection.interference.away),
         ("the blocking distance", protection.blocking),
     ];
     figure.notes(&[
@@ -144,13 +156,18 @@ pub fn levels(entry: &Entry) -> Result<String, FigureError>
     Ok(figure.finish())
 }
 
-/// Draws C/I on both sides of the DAB+ transmitter, with the required ratio.
+/// Draws C/I on both sides of the DAB+ transmitter, with the required ratio. If
+/// the study has an I/N limit, draws I/N instead.
 ///
 /// # Errors
 ///
 /// Rejects sites closer than three times d0.
 pub fn ratios(entry: &Entry) -> Result<String, FigureError>
 {
+    if let Some(limit) = entry.study.criterion.noise
+    {
+        return noise_ratio(entry, limit.ratio.value());
+    }
     let required = entry.study.criterion.ratio.value();
     let ratio = notes::number(required, 1);
     let (towards, away) = (sweep(entry, Side::Towards)?, sweep(entry, Side::Away)?);
@@ -200,13 +217,62 @@ pub fn ratios(entry: &Entry) -> Result<String, FigureError>
     Ok(figure.finish())
 }
 
+/// Draws I/N against distance, the same on both sides, with its limit.
+fn noise_ratio(entry: &Entry, highest: f64) -> Result<String, FigureError>
+{
+    let points = sweep(entry, Side::Away)?;
+    let level = entry.model.noise().map_or(0.0, |noise| noise.level.value());
+    let ratio = curve(&points, |point| point.interference.value() - level);
+    let limit = entry.model.protection().interference.away;
+    let mut figure = Figure::new(
+        &format!("{}: I/N against distance", entry.name),
+        "I is the total interference: unwanted emissions plus the selectivity part. It does not \
+         depend on C. Blocking is a separate criterion and is not shown.",
+    );
+    figure.legend(&[(SOLID, ORANGE, "I/N, both sides"), (DASHED, MUTED, "Highest I/N")]);
+    let (first, last) = range(entry)?;
+    let y = axis("I/N (dB)", &[&ratio], &[highest], 20.0);
+    let mut plot = Plot::new(&mut figure, Axis::distance(DISTANCE, first, last), y);
+    plot.threshold(&mut figure, highest, &format!("Highest I/N {} dB", notes::number(highest, 2)));
+    plot.curve(&mut figure, &ratio, ORANGE, false, "I/N");
+    if let Some(x) = distance(limit).filter(|x| (first..=last).contains(x))
+    {
+        plot.mark(&mut figure, (x, highest), ORANGE, (8.0, -8.0), &reach(limit));
+    }
+    plot.finish(&mut figure);
+    let limits = [("the I/N distance", limit)];
+    figure.notes(&[
+        ("Assumptions", &assumptions(entry)),
+        ("Validity", &notes::validity(entry, &limits, Some(range(entry)?))),
+    ]);
+    Ok(figure.finish())
+}
+
 /// Draws the curves of the course case study: unwanted emissions alone.
 ///
 /// # Errors
 ///
-/// Rejects sites closer than three times d0.
+/// Rejects a study whose inputs are not the ones that the texts describe.
 pub fn case_study(entry: &Entry) -> Result<String, FigureError>
 {
+    let level = entry.model.emissions().mask_level - entry.study.dab.conducted;
+    let rounded = (level.value() + 72.5).abs() < 1e-6;
+    let flat = entry.study.receiver.selectivity.points().count() == 1;
+    let eirp = (entry.model.emissions().eirp.value() - 69.15).abs() < 1e-6;
+    let ratio = entry.study.criterion.ratio.value().abs() < 1e-6;
+    let reference = (entry.study.dab.mask.reference().value() - 4e3).abs() < 1e-6;
+    let unwanted = (entry.model.emissions().unwanted.value() - 4.61).abs() < 0.01;
+    let wanted = (entry.model.wanted_eirp().value() - 45.16).abs() < 0.01;
+    let path = entry.study.propagation;
+    let distances = [path.reference().value() - 100.0, entry.study.separation.value() - 4200.0];
+    let geometry = distances.iter().all(|gap| gap.abs() < 1e-6);
+    let slope = (path.exponent() - 4.0).abs() < 1e-6;
+    let radiated = rounded && reference && eirp && unwanted && wanted;
+    let inputs = radiated && flat && ratio && geometry && slope;
+    if entry.model.noise().is_some() || !inputs
+    {
+        return Err(FigureError::NotTheCaseStudy);
+    }
     let points = sweep(entry, Side::Towards)?;
     let ratio = notes::number(entry.study.criterion.ratio.value(), 1);
     let sensitivity = entry.study.receiver.sensitivity.value();
@@ -228,7 +294,7 @@ pub fn case_study(entry: &Entry) -> Result<String, FigureError>
     let (first, last) = range(entry)?;
     let y = axis("Level (dBm)", &[&wanted, &unwanted], &[sensitivity], 20.0);
     let mut plot = Plot::new(&mut figure, Axis::distance(DISTANCE, first, last), y);
-    let name = format!("Sensitivity {} dBm", notes::number(sensitivity, 1));
+    let name = format!("Sensitivity {} dBm", notes::number(sensitivity, 2));
     plot.threshold(&mut figure, sensitivity, &name);
     plot.curve(&mut figure, &unwanted, ORANGE, false, "Unwanted emissions");
     plot.curve(&mut figure, &wanted, INK, false, "Wanted signal C");
@@ -246,7 +312,6 @@ pub fn case_study(entry: &Entry) -> Result<String, FigureError>
         ("the opposite side distance with the selectivity part", total.away),
     ];
     let emissions = entry.model.emissions();
-    let level = emissions.mask_level - entry.study.dab.conducted;
     let assumptions =
     [
         format!(
@@ -277,11 +342,65 @@ pub fn case_study(entry: &Entry) -> Result<String, FigureError>
 /// Returns the assumptions of the distance curves.
 fn assumptions(entry: &Entry) -> Vec<String>
 {
-    vec![
+    let mut lines = vec![
         notes::transmitter(entry),
         notes::wanted(entry),
         notes::receiver(entry),
         notes::path(entry),
         notes::line_of_sites(entry),
-    ]
+    ];
+    lines.extend(notes::noise(entry));
+    lines
+}
+
+#[cfg(test)]
+mod tests
+{
+    use super::*;
+    use physics::{Db, Hertz, NoiseLimit, SelectivityCurve, Study, defaults};
+
+    fn entry(change: impl Fn(&mut Study)) -> Entry
+    {
+        let mut study = defaults::reference().unwrap();
+        change(&mut study);
+        Entry::new("a", "b", "c", study).unwrap()
+    }
+
+    #[test]
+    fn the_figures_name_the_selected_criterion()
+    {
+        let limited = entry(|study|
+        {
+            let (figure, ratio) = (Db::new(9.0).unwrap(), Db::new(-6.0).unwrap());
+            study.criterion.noise = Some(NoiseLimit { figure, ratio });
+        });
+        for text in [levels(&limited).unwrap(), ratios(&limited).unwrap()]
+        {
+            assert!(text.contains("Criterion: I/N of -6 dB"));
+            assert!(!text.contains("C/I"), "{text}");
+        }
+        assert!(!levels(&entry(|_| ())).unwrap().contains("I/N"));
+    }
+
+    #[test]
+    fn the_case_study_accepts_its_own_inputs_only()
+    {
+        assert_eq!(case_study(&entry(|_| ())).unwrap_err(), FigureError::NotTheCaseStudy);
+    }
+
+    #[test]
+    fn a_selectivity_curve_is_not_called_flat()
+    {
+        let point = |offset, value| (Hertz::new(offset).unwrap(), Db::new(value).unwrap());
+        let curved = entry(|study|
+        {
+            let points = [point(25e3, 70.0), point(1e6, 90.0)];
+            study.receiver.selectivity = SelectivityCurve::new(&points).unwrap();
+        });
+        for text in [levels(&curved).unwrap(), crate::spectrum(&curved).unwrap()]
+        {
+            assert!(!text.contains("flat") && text.contains("curve"));
+        }
+        assert!(levels(&entry(|_| ())).unwrap().contains("flat over the block"));
+    }
 }

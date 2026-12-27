@@ -1704,7 +1704,14 @@ dependencies = [
 name = "web"
 version = "0.1.0"
 dependencies = [
+ "figures",
+ "js-sys",
  "leptos",
+ "physics",
+ "scenarios",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]

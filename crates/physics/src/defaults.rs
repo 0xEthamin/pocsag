@@ -6,6 +6,7 @@ use crate::geo::Geographic;
 use crate::mask::EmissionMask;
 use crate::pattern::HorizontalPattern;
 use crate::propagation::LogDistance;
+use crate::selectivity::SelectivityCurve;
 use crate::study::{Blocking, Criterion, DabTransmitter, PocsagTransmitter, Receiver, Study};
 use crate::units::{Db, Dbi, Dbm, Hertz, Metres};
 
@@ -51,11 +52,16 @@ pub fn reference() -> Result<Study, PhysicsError>
         {
             sensitivity: Dbm::new(-111.0)?,
             gain: Dbi::new(0.0)?,
-            selectivity: Db::new(70.0)?,
+            selectivity: SelectivityCurve::flat(Db::new(70.0)?)?,
             blocking: en_300_224_blocking()?,
         },
         propagation: LogDistance::new(frequency, Metres::new(100.0)?, 4.0)?,
-        criterion: Criterion { ratio: Db::new(8.0)?, edge_wanted: Dbm::new(-107.0)? },
+        criterion: Criterion
+        {
+            ratio: Db::new(8.0)?,
+            edge_wanted: Dbm::new(-107.0)?,
+            noise: None,
+        },
         separation: Metres::new(4200.0)?,
     })
 }

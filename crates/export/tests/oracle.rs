@@ -99,6 +99,7 @@ fn the_exported_tables_match_the_oracle()
     };
     compare("scenarios.csv", 7, 30, &rounding(0.01));
     compare("sensitivity.csv", 11, 30, &rounding(0.01));
+    compare("mitigations.csv", 10, 30, &rounding(0.01));
     compare("s1_curves.csv", 162, 6, &rounding(0.01));
     compare("map.csv", 13, 7, &|area| 0.05 + 0.001 * area);
 
