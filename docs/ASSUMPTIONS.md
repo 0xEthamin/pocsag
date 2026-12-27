@@ -3,9 +3,10 @@
 Every number the tool uses by default, with its source or its justification.
 A value with no standard behind it is marked **Assumption**.
 
-Status: model choices fixed. Real pager figures were not found in the
-sources, so the receiver limits below come from standards for neighbouring
-equipment types. Each reserve is stated next to the value.
+Status: model choices fixed. The selectivity and the required C/I are limits of
+the paging standard for pagers. This standard gives no blocking limit for pagers,
+so the blocking levels come from neighbouring equipment types. No source gives
+the figures of a fire service pager. Each reserve is stated next to the value.
 
 ## Sources
 
@@ -14,8 +15,9 @@ equipment types. Each reserve is stated next to the value.
 | CS | Y. Ziade, "RF compatibility between 2 radiocommunication systems operating on adjacent bands. Case study: POCSAG systems - DAB+", EMC course, ISEP |
 | CI | Y. Ziade, "Radio Frequency Compatibility, Introduction", EMC course, ISEP |
 | EN302077 | ETSI EN 302 077 V2.3.1 (2022-09), Transmitting equipment for the DAB service |
-| EN300224 | ETSI EN 300 224-1 V1.3.1 (2001-01), On-site paging service, Part 1 |
-| EN300113 | ETSI EN 300 113 V2.2.1 (2016-12), Land mobile service, constant or non-constant envelope modulation |
+| EN300224 | ETSI EN 300 224 V2.1.1 (2017-06), Land Mobile Service, equipment for a paging service in the range 25 MHz to 470 MHz |
+| EN300113 | ETSI EN 300 113 V3.1.1 (2020-06), Land mobile service, constant or non-constant envelope modulation |
+| TBR7 | ETSI TBR 7 (1994-11), Receiver requirements for the ERMES paging system |
 
 ## DAB+ transmitter
 
@@ -61,25 +63,40 @@ attenuation is interpolated linearly in dB.
 | Transmit antenna gain | 2.15 | dBi | CS slide 6 |
 | Receiver sensitivity | -111 | dBm | CS slide 6 |
 | Receive antenna gain, losses | 0 | dBi | **Assumption**: implicit in CS slides 11 to 13 |
-| Adjacent channel selectivity, ACS | 70 | dB | EN300224 clause 8.2.6.3, table 9: 25 kHz spacing, normal conditions, wanted signal at -107 dBm |
-| Selectivity curve | one point: 70 dB at 25 kHz | | the ACS above. The standards give no other offset below 1 MHz |
-| Equivalent filter rejection S | 78 | dB | ACS plus the required C/I (derivation in `MODEL.md`). **Assumption**: flat from 25 kHz to the far edge of the DAB+ block. Kept for the second receiver |
-| Blocking level, baseline receiver | -37 | dBm | EN300224 clause 8.2.12.3: 70 dB above a wanted signal at -107 dBm, unmodulated carrier at +/-1 MHz within 10 % (clause 8.2.12.2) |
-| Blocking level, second receiver | -23 | dBm | EN300113 clause 8.9.3: unmodulated carrier from 1 MHz to 10 MHz (clause 8.9.2), wanted signal at -107 dBm |
+| Adjacent channel selectivity, ACS | 60 | dB | EN300224 clause 8.2.3: wide area pager, 25 kHz spacing, normal conditions |
+| Selectivity curve | one point: 60 dB at 25 kHz | | the ACS above. The standards give no other selectivity limit below 1 MHz. Spurious responses: see the reserves |
+| Equivalent filter rejection S | 68 | dB | ACS plus the required C/I (derivation in `MODEL.md`). **Assumption**: flat from 25 kHz to the far edge of the DAB+ block. Kept for the second receiver |
+| Blocking level, baseline receiver | -37 | dBm | EN300224 clause 9.12.3, base station receivers: 70 dB above a wanted signal at -107 dBm, unmodulated carrier at +/-1 MHz within 10 % (clause 9.12.2). **Assumption**: applied to a pager |
+| Blocking level, second receiver | -23 | dBm | EN300113 clause 8.9.3: unmodulated carrier from 1 MHz to 10 MHz (clause 8.9.2), wanted signal at -107 dBm. **Assumption**: applied to a pager |
 
 Reserves on the receiver figures:
 
-- EN300224 clause 8.2 covers on-site paging base station receivers. Pocket
-  pagers (clause 8.1) only have a spurious emission limit. Applying clause 8.2
-  to a fire service pager is an **Assumption**.
-- EN300113 covers land mobile equipment, not pagers. Its adjacent channel
-  limit is an unwanted level of -37 dBm (clause 8.6.3, table 12) with the
-  wanted signal at -107 dBm (clause 8.3), so 70 dB: the same as EN300224. The
-  second receiver differs by its blocking level only.
-- S stays at 78 dB for the second receiver. If its blocking (84 dB above the
-  wanted signal) came from filter leakage alone, and if this rejection held
-  over the whole block, S would be 92 dB and the C/I contour would move from
-  565 / 773 m to 560 / 763 m.
+- EN300224 clause 8 covers pagers. It gives no blocking limit for them. Clause 9
+  gives one for base station receivers. TBR7 clause 7.1 j) gives one for ERMES
+  pagers: 84 dBuV/m, for an unmodulated carrier at the same offset. With
+  `P = E - 20 log(f in MHz) - 77.2`, an antenna of 0 dBi receives -38.0 dBm from
+  this field at 173.925 MHz, 1 dB below the -37 dBm. This agreement holds for the
+  absolute level only. The wanted signal of TBR7 is 28 dBuV/m (the 25 dBuV/m of
+  clause 7.1 a) raised by 3 dB, clause B.3), which is -94.0 dBm, 13 dB stronger
+  than the -107 dBm of EN300224. The ratio is 56 dB instead of 70 dB.
+- A pager can have weak points inside the DAB+ block. EN300224 clause 8.5.3 only
+  requires 50 dB of spurious response rejection from 30 MHz to 1000 MHz. The model
+  does not count these responses: they occur at discrete frequencies that depend on
+  the pager.
+- The ACS is that of a wide area pager. An on-site pager has 55 dB, and a wide
+  area pager has 55 dB in extreme conditions. S is then 63 dB.
+- The base station blocking test is 70 dB above the wanted signal at 1 MHz. If the
+  filter alone set this limit, S would be 78 dB there. The flat 68 dB is lower,
+  so it overestimates the leakage of such a filter.
+- EN300113 covers land mobile equipment, not pagers. Its adjacent channel limit is
+  an unwanted level of -37 dBm (clause 8.6.3, table 12) with the wanted signal at
+  -107 dBm (clause 8.3), so 70 dB. The second receiver keeps the 60 dB of the pager
+  and differs by its blocking level only: the scenario isolates the effect of
+  blocking. With both limits of EN300113, S is 78 dB and the C/I contour moves from
+  606 / 852 m to 565 / 773 m.
+- If the blocking of the second receiver (84 dB above the wanted signal) came from
+  filter leakage alone, and if this rejection held over the whole block, S would be
+  92 dB and the C/I contour would move to 560 / 763 m.
 - The limits are minimum requirements, not measurements.
 - The blocking tests use an unmodulated carrier. Comparing it with the mean
   power of the 1.536 MHz DAB+ block is an **Assumption**. EN302077 clause
@@ -116,10 +133,10 @@ positions.
 
 | Parameter | Value | Unit | Source or justification |
 |---|---|---|---|
-| Required C/I | 8 | dB | EN300224 clause 8.2.4.3 (co-channel rejection between -8 dB and 0 dB), least favourable end. Same bound in EN300113 table 11, up to 9.6 kbit/s |
-| Interference counted in I | unwanted emissions plus selectivity | | EN300224 clauses 8.2.4 and 8.2.6. **Assumption**: DAB+ noise-like power acts as the modulated test signal |
+| Required C/I | 8 | dB | EN300224 clause 8.3.3, pagers (co-channel rejection between -8 dB and 0 dB), least favourable end. Same bound in EN300113 table 11, up to 9.6 kbit/s |
+| Interference counted in I | unwanted emissions plus selectivity | | EN300224 clauses 8.2 and 8.3. **Assumption**: DAB+ noise-like power acts as the modulated test signal |
 | Wanted level, case A | C at the receiver position | dBm | CS slide 12 geometry |
-| Wanted level, case B | -107 | dBm | EN300224 clauses 8.2.4.2, 8.2.6.2 and 8.2.12.2 (+6 dBuV emf), EN300113 clause 8.3 |
+| Wanted level, case B | -107 | dBm | EN300224 clauses 9.4.2, 9.6.2 and 9.12.2, base station receivers (+6 dBuV emf), EN300113 clause 8.3. A pager with a connector gives the same level: +3 dBuV emf (clause 8.1.3) raised by 3 dB. **Assumption** for a pager with an integral antenna, whose limit is a field (20 dBuV/m, wide area) |
 | Blocking criterion | received DAB+ power at or below the blocking level | | **Assumption**: absolute threshold for any wanted level. The standards test one wanted level only |
 
 I/N and C/(I+N) need a receiver noise figure and a required C/N. Neither was

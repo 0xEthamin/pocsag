@@ -539,12 +539,12 @@ mod tests
         close(terms.mask_level.value(), 60.0 - 72.4808);
         close(terms.bandwidth_correction.value(), 7.9588);
         close(terms.unwanted.value(), 4.6280);
-        close(terms.rejection.value(), 78.0);
-        close(terms.selectivity.value(), -8.85);
+        close(terms.rejection.value(), 68.0);
+        close(terms.selectivity.value(), 1.15);
         close(terms.aclr.value(), 64.5220);
-        close(terms.acir.value(), 64.3307);
+        close(terms.acir.value(), 62.9111);
         close((terms.eirp - terms.interference).value(), terms.acir.value());
-        close(model.crossover().unwrap().value(), -37.0 - 64.3307 + 8.0);
+        close(model.crossover().unwrap().value(), -37.0 - 62.9111 + 8.0);
         assert!(!terms.rejection_extrapolated);
     }
 
@@ -552,7 +552,7 @@ mod tests
     fn the_rejection_follows_the_required_ratio()
     {
         let ratio = model(|study| study.criterion.ratio = db(12.0)).unwrap();
-        close(ratio.emissions().rejection.value(), 82.0);
+        close(ratio.emissions().rejection.value(), 72.0);
     }
 
     #[test]
@@ -674,8 +674,8 @@ mod tests
         assert_eq!(rejected(&figure), "noise figure (dB)");
         let noise = model(|study| study.criterion.noise = limit(db(0.0), db(-1000.0) - db(1.0)));
         assert_eq!(rejected(&noise), "ratio (dB)");
-        assert!(model(|study| study.criterion.ratio = db(-70.0)).is_ok());
-        let rejection = model(|study| study.criterion.ratio = db(-70.1));
+        assert!(model(|study| study.criterion.ratio = db(-60.0)).is_ok());
+        let rejection = model(|study| study.criterion.ratio = db(-60.1));
         assert_eq!(rejected(&rejection), "filter rejection (dB)");
         let moved = model(|study| study.pocsag.frequency = Hertz::new(173.9e6).unwrap());
         assert_eq!(moved, Err(PhysicsError::FrequencyMismatch));
@@ -749,8 +749,8 @@ mod tests
         close(point.attenuation.value(), 8.0);
         close(point.dab.value(), 69.15 - 8.0 - 97.2550 + 2.0);
         close(point.unwanted.value(), 4.6280 - 8.0 - 97.2550 + 2.0);
-        close(point.selectivity.value(), -8.85 - 8.0 - 97.2550 + 2.0);
-        close((point.dab - point.interference).value(), 64.3307);
+        close(point.selectivity.value(), 1.15 - 8.0 - 97.2550 + 2.0);
+        close((point.dab - point.interference).value(), 62.9111);
         let loss = point.wanted_loss.unwrap().value();
         close(loss, 57.2550 + 40.0 * 32.0_f64.log10());
         close(point.wanted.value(), 45.1603 - loss + 2.0);

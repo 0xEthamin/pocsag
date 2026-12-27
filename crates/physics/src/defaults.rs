@@ -20,7 +20,7 @@ const PATTERN: [[f64; 9]; 4] =
     [8.7, 8.7, 8.5, 7.9, 6.9, 5.4, 3.9, 2.5, 1.4],
 ];
 
-/// Returns the reference case: block 5A at 1 kW and the EN 300 224-1 receiver.
+/// Returns the reference case: block 5A at 1 kW and the EN 300 224 receiver.
 ///
 /// # Errors
 ///
@@ -52,7 +52,7 @@ pub fn reference() -> Result<Study, PhysicsError>
         {
             sensitivity: Dbm::new(-111.0)?,
             gain: Dbi::new(0.0)?,
-            selectivity: SelectivityCurve::flat(Db::new(70.0)?)?,
+            selectivity: SelectivityCurve::flat(Db::new(60.0)?)?,
             blocking: en_300_224_blocking()?,
         },
         propagation: LogDistance::new(frequency, Metres::new(100.0)?, 4.0)?,
@@ -98,8 +98,8 @@ pub fn pocsag_site() -> Result<Geographic, PhysicsError>
     Geographic::new(49.1133, 6.1862)
 }
 
-/// Returns the blocking limit of the baseline receiver (EN 300 224-1 clause
-/// 8.2.12.3), tested at 1 MHz within 10 % (clause 8.2.12.2).
+/// Returns the blocking limit of the baseline receiver (EN 300 224 clause
+/// 9.12.3), tested at 1 MHz within 10 % (clause 9.12.2).
 fn en_300_224_blocking() -> Result<Blocking, PhysicsError>
 {
     let (nearest, farthest) = (Hertz::new(0.9e6)?, Hertz::new(1.1e6)?);

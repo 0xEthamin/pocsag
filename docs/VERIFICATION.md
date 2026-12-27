@@ -58,7 +58,7 @@ input of slide 11, and checks the 3.2 m difference separately.
 | Check | Place |
 |---|---|
 | Case study, tolerance 0.1 dB and 1 m | `crates/physics/tests/case_study.rs` |
-| Each column of the three scenarios, of nine variants of the first, of the mitigations and of the distance curves, against the oracle | `crates/scenarios/tests/reference.rs` |
+| Each column of the three scenarios, of eleven variants of the first, of the mitigations and of the distance curves, against the oracle | `crates/scenarios/tests/reference.rs` |
 | Selectivity curve, I/N limit and distance, elevation, against the oracle, on test inputs without source | `crates/scenarios/tests/reference.rs` |
 | Selectivity integral against a sum of 200 000 slices, for curves that rise, dip or step | `crates/physics/src/selectivity.rs` |
 | Exported tables, byte for byte against `crates/export/tests/golden`: no change of the tool moves a number of the report unnoticed | `crates/export/tests/golden.rs` |
@@ -76,9 +76,11 @@ the tool fails the test. Four rows of `reference.csv` are context for the report
 and are not compared: the two block edges, the ERP and the thermal noise.
 
 The oracle integrates the exclusion areas of the map over azimuth and distance,
-with its own copy of the antenna pattern. The tool adds up square cells of 25 m.
-The place of the grid moves the second decimal of an area, so the tool gives one
-decimal. Both agree within this rounding plus 0.1 %.
+with its own copy of the antenna pattern. The tool adds up square cells of 25 m, or
+50 m when the area leaves the map of Metz. The place of the grid moves the second
+decimal of an area, so the tool gives one decimal. Both agree within this rounding plus 0.1 %.
 
-Line coverage of `physics` and `scenarios` is 100 %. `cargo mutants` leaves no
-surviving mutant.
+Line coverage of `physics` and `scenarios` is 100 %. `cargo mutants`
+injects 371 faults that compile. The tests detect 370. The last one replaces `>`
+with `>=` in `EmissionMask::level_at`. It cannot change a result: no `f64` power
+is exactly 1e-9 dB above the limit of a power class.

@@ -2,7 +2,7 @@
 title = "3. Receiver blocking"
 
 [[study]]
-name = "S3 EN 300 224-1"
+name = "S3 EN 300 224"
 
 [study.dab]
 centre_mhz = 174.928
@@ -34,11 +34,11 @@ power_w = 20.0
 gain_dbi = 2.15
 
 [study.receiver]
-origin = "EN 300 224-1 base station limits, applied to a pager (assumption)"
+origin = "EN 300 224 pager selectivity, base station blocking applied to a pager (assumption)"
 sensitivity_dbm = -111.0
 gain_dbi = 0.0
 # Offset in kHz, adjacent channel selectivity in dB.
-selectivity = [[25.0, 70.0]]
+selectivity = [[25.0, 60.0]]
 blocking_dbm = -37.0
 blocking_from_mhz = 0.9
 blocking_to_mhz = 1.1
@@ -95,11 +95,11 @@ power_w = 20.0
 gain_dbi = 2.15
 
 [study.receiver]
-origin = "EN 300 113 land mobile blocking, EN 300 224-1 selectivity, applied to a pager (assumption)"
+origin = "EN 300 224 pager selectivity, EN 300 113 land mobile blocking applied to a pager (assumption)"
 sensitivity_dbm = -111.0
 gain_dbi = 0.0
 # Offset in kHz, adjacent channel selectivity in dB.
-selectivity = [[25.0, 70.0]]
+selectivity = [[25.0, 60.0]]
 blocking_dbm = -23.0
 blocking_from_mhz = 1.0
 blocking_to_mhz = 10.0

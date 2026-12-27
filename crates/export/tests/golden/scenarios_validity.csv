@@ -27,13 +27,13 @@ S2 4 kW,ci_near_m,none
 S2 4 kW,ci_far_m,none
 S2 4 kW,blk_m,none
 S2 4 kW,edge_ci_m,none
-S3 EN 300 224-1,whole study,none
-S3 EN 300 224-1,oob_near_m,none
-S3 EN 300 224-1,oob_far_m,none
-S3 EN 300 224-1,ci_near_m,none
-S3 EN 300 224-1,ci_far_m,none
-S3 EN 300 224-1,blk_m,none
-S3 EN 300 224-1,edge_ci_m,none
+S3 EN 300 224,whole study,none
+S3 EN 300 224,oob_near_m,none
+S3 EN 300 224,oob_far_m,none
+S3 EN 300 224,ci_near_m,none
+S3 EN 300 224,ci_far_m,none
+S3 EN 300 224,blk_m,none
+S3 EN 300 224,edge_ci_m,none
 S3 EN 300 113 blocking,whole study,none
 S3 EN 300 113 blocking,oob_near_m,none
 S3 EN 300 113 blocking,oob_far_m,none

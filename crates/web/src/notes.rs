@@ -132,9 +132,10 @@ pub(crate) fn view(w: Workspace) -> impl IntoView
             <h2>"What the results rest on"</h2>
             <ul>
                 <li>
-                    "The receiver limits come from ETSI standards for base station and land mobile \
-                     receivers (EN 300 224-1 and EN 300 113). Applying them to a fire service \
-                     pager is an assumption."
+                    "The selectivity is the limit of EN 300 224 for pagers. The blocking levels \
+                     are limits for base station receivers (EN 300 224) and land mobile \
+                     receivers (EN 300 113). Applying them to a fire service pager is an \
+                     assumption."
                 </li>
                 <li>"The blocking level is the same for any wanted signal (assumption)."</li>
                 <li>

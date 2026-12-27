@@ -23,7 +23,7 @@ paging receivers at 173.925 MHz. Parameter values and their sources are in
 | L(d) | path loss at distance d |
 | P_dab | received DAB+ power, `P_c + G_net - a - L(d)` |
 | B_rx | POCSAG channel bandwidth, 25 kHz |
-| W | wanted signal level in the ETSI tests, -107 dBm |
+| W | wanted signal level in the ETSI tests, -107 dBm for the two blocking levels used |
 | R | required C/I |
 
 ### 1. Unwanted emissions
@@ -89,8 +89,13 @@ point:
 - absolute threshold (overload): P_blk holds for any C. This is the default,
   and it is the cautious choice for a wanted signal stronger than W,
 - proportional limit: `P_dab <= C + (P_blk - W)`. For the baseline receiver
-  this is `P_dab <= C + 70 dB`, the same condition as `C - I_sel >= R`. It is
-  thus already covered by mechanism 2 and must not be added to it.
+  this is `P_dab <= C + 70 dB`. The selectivity condition `C - I_sel >= R` is
+  `P_dab <= C + 60 dB`, which is stricter. The proportional limit would
+  thus never act for the two receivers of the scenarios. The ratio of ERMES pagers,
+  56 dB (`ASSUMPTIONS.md`), would be stricter than the selectivity condition. In
+  the reference case the C/I would still fail first, but at 4 kW blocking would.
+  At 1 kW it gives 3736 m for a wanted signal at -107 dBm, still less
+  than the 3977 m of the C/I.
 
 The tool flags the study when the offset between the two centre frequencies is
 outside the range of the blocking test (`ASSUMPTIONS.md`).
@@ -102,10 +107,10 @@ With `ACIR = P_dab - I_tot`, the C/I criterion fails when
 
     C > P_blk - ACIR + R
 
-This is -93.3 dBm in the reference case. Below that wanted level, unwanted
-emissions limit. In the reference geometry the wanted signal stays above
--87.9 dBm within 3665 m of the DAB+ tower, so blocking limits there if the
-threshold is absolute.
+This is -91.9 dBm in the reference case. Below that wanted level, the C/I
+limits, mostly through unwanted emissions (3.5 dB above the selectivity part).
+In the reference geometry the wanted signal stays above -88.6 dBm within 3977 m
+of the DAB+ tower, so blocking limits there if the threshold is absolute.
 
 ## Propagation models
 

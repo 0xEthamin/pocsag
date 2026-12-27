@@ -6,7 +6,7 @@ use crate::error::PhysicsError;
 use crate::units::{Db, Hertz};
 
 /// Channel spacing of the adjacent channel selectivity test, in Hz
-/// (EN 300 224-1 clause 8.2.6.3, table 9).
+/// (EN 300 224 clause 8.2.3).
 const TEST_SPACING: f64 = 25e3;
 
 /// Selectivity through points of rising offset from the channel centre, the

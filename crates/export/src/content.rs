@@ -41,7 +41,8 @@ pub(crate) fn tables() -> Result<Vec<File>, FigureError>
     {
         for case in [Case::Geometry, Case::Edge]
         {
-            maps.push(map(entry, case)?);
+            // The area of 4 kW at the edge of coverage leaves the image.
+            maps.push(map(entry, case)?.widened()?);
         }
     }
     let slides = entry(cases::case_study()?)?;

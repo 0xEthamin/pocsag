@@ -54,12 +54,12 @@ print(f"P_dab total @ 1 km  {rx(69.15, 1000):.2f} dBm")
 # --- Values sourced from the ETSI standards (see docs/ASSUMPTIONS.md) ---
 print("--- standards ---")
 x8 = bisect(lambda x: rx(eirp_pocsag, D_TX_TX - x) - rx(eirp_dab_in_band, x) - 8, 100, 4100)
-print(f"C/I = 8 dB at x     {x8:.0f} m  (EN 300 224-1 8.2.4.3, EN 300 113 table 11)")
-# EN 300 224-1 8.2.12: blocking 70 dB above a wanted signal of +6 dBuV emf.
+print(f"C/I = 8 dB at x     {x8:.0f} m  (EN 300 224 8.3.3, EN 300 113 table 11)")
+# EN 300 224 9.12: blocking 70 dB above a wanted signal of +6 dBuV emf.
 # 6 dBuV emf = 0 dBuV across 50 ohm = -107 dBm.
 p_blk_224 = -107 + 70
 x_blk_224 = bisect(lambda x: rx(69.15, x) - p_blk_224, 10, 20000)
-print(f"blocking 224-1      {p_blk_224} dBm -> radius {x_blk_224:.0f} m")
+print(f"blocking 224        {p_blk_224} dBm -> radius {x_blk_224:.0f} m")
 p_blk_113 = -23
 x_blk_113 = bisect(lambda x: rx(69.15, x) - p_blk_113, 10, 20000)
 print(f"blocking 113        {p_blk_113} dBm -> radius {x_blk_113:.0f} m")
@@ -106,13 +106,22 @@ MASK_CASE1_DBC = [(0.77, -26), (0.97, -71), (1.75, -106), (3.0, -106)]   # EN 30
 MASK_CASE1_HIGH = [(0.77, 34), (0.97, -11), (1.75, -46), (3.0, -46)]     # idem, high power, dBm
 MASK_CASE3_DBC = [(0.77, -26), (0.97, -71), (2.2, -126), (3.0, -126)]    # table 4, medium
 MASK_CASE4_DBC = [(0.77, -26), (0.97, -78), (2.2, -126), (3.0, -126)]    # table 5, medium
-PR = 8.0            # EN 300 224-1 8.2.4.3, worst allowed co-channel ratio
-ACS = 70.0          # EN 300 224-1 table 9, 25 kHz, normal conditions
-W_TEST = -107.0     # wanted level of the degradation tests, both standards
-BLK_224 = W_TEST + 70.0   # EN 300 224-1 8.2.12.3
+PR = 8.0            # EN 300 224 8.3.3, pagers, worst allowed co-channel ratio
+ACS = 60.0          # EN 300 224 8.2.3, wide area pagers, 25 kHz, normal conditions
+ACS_EXTREME = 55.0  # idem, extreme conditions
+ACS_BASE = 70.0     # EN 300 224 table 10, base stations. EN 300 113 table 12: same ratio
+W_TEST = -107.0     # wanted level of the base station and land mobile tests
+BLK_224 = W_TEST + 70.0   # EN 300 224 9.12.3, base stations
 BLK_113 = -23.0           # EN 300 113 8.9.3
+# TBR 7 7.1 j), ERMES pagers: 84 dBuV/m, received by an antenna of 0 dBi, rounded.
+# The wanted signal of this test is 28 dBuV/m (-94 dBm), not -107 dBm.
+BLK_TBR7 = -38.0
 SENS = -111.0       # case study slide 6
 BW_TERM = 10 * math.log10(25 / 4)
+
+# P (dBm) = E (dBuV/m) - 20 log f (MHz) - 77.2, for 0 dBi
+FIELD_TBR7 = 84.0 - 20 * math.log10(F_POCSAG / 1e6) - 77.2
+assert abs(FIELD_TBR7 - BLK_TBR7) < 0.05
 
 # Assumptions
 G_NET = 9.15        # dBi, antenna gain minus feeder loss
@@ -216,18 +225,20 @@ scenarios = [
     run("S2 250 W", P250, BLK_224),
     run("S2 1 kW", P1K, BLK_224),
     run("S2 4 kW", P4K, BLK_224),
-    run("S3 EN 300 224-1", P1K, BLK_224),
+    run("S3 EN 300 224", P1K, BLK_224),
     run("S3 EN 300 113 blocking", P1K, BLK_113),
 ]
 sensitivity = [
     run("reference", P1K, BLK_224),
-    run("S = 70 dB (ratio counted twice)", P1K, BLK_224, s=70.0),
-    run("S = 68 dB (extreme conditions)", P1K, BLK_224, s=60.0 + PR),
+    run("S = 78 dB (base station selectivity)", P1K, BLK_224, s=ACS_BASE + PR),
+    run("S = 63 dB (extreme conditions)", P1K, BLK_224, s=ACS_EXTREME + PR),
+    run("EN 300 113 blocking, S = 78 dB", P1K, BLK_113, s=ACS_BASE + PR),
     run("EN 300 113 blocking, S = 92 dB", P1K, BLK_113, s=BLK_113 - W_TEST + PR),
     run("gamma 3.7", P1K, BLK_224, gamma=3.7),
     run("gamma 6.5", P1K, BLK_224, gamma=6.5),
     run("mask case 4", P1K, BLK_224, relative=MASK_CASE4_DBC),
     run("pattern -1.8 dB (azimuth 100)", P1K, BLK_224, a=1.8),
+    run("TBR 7 blocking (ERMES pager)", P1K, BLK_TBR7),
     run("blocking derated 13 dB (OFDM peaks)", P1K, BLK_224 - 13.0),
     run("required C/I 0 dB", P1K, BLK_224, s=ACS, ratio=0.0),
 ]
@@ -358,8 +369,9 @@ SITES_M, SITES_AZ = vincenty(SITE_DAB, SITE_POCSAG)
 def areas(row, wanted_level=None, rays=360, step=10.0, reach=5000.0):
     """Areas in km2 where the criteria fail, and by lowest margin."""
     total = {"excluded_km2": 0.0, "blocking_limits_km2": 0.0, "emissions_limit_km2": 0.0,
-             "blocking_fails_km2": 0.0, "ci_fails_km2": 0.0}
-    assert row["oob_eirp_dbm"] > row["sel_eirp_dbm"]
+             "blocking_fails_km2": 0.0, "ci_fails_km2": 0.0, "selectivity_limits_km2": 0.0}
+    leak = row["oob_eirp_dbm"] > row["sel_eirp_dbm"]
+    interference = "emissions_limit_km2" if leak else "selectivity_limits_km2"
     for i in range(rays):
         az = 360 * (i + 0.5) / rays
         low, part = int(az // 10), az % 10 / 10
@@ -378,7 +390,7 @@ def areas(row, wanted_level=None, rays=360, step=10.0, reach=5000.0):
             if min(ci, blk) < 0:
                 assert r < reach - step
                 total["excluded_km2"] += cell
-                total["blocking_limits_km2" if blk < ci else "emissions_limit_km2"] += cell
+                total["blocking_limits_km2" if blk < ci else interference] += cell
     return total
 
 

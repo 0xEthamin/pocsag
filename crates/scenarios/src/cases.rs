@@ -5,14 +5,15 @@ use physics::{SelectivityCurve, Study};
 use physics::defaults;
 
 /// Receiver of the first two scenarios.
-const BASELINE: &str = "EN 300 224-1 base station limits, applied to a pager (assumption)";
+const BASELINE: &str =
+    "EN 300 224 pager selectivity, base station blocking applied to a pager (assumption)";
 
 /// Second receiver of the third scenario.
 const LAND_MOBILE: &str =
-    "EN 300 113 land mobile blocking, EN 300 224-1 selectivity, applied to a pager (assumption)";
+    "EN 300 224 pager selectivity, EN 300 113 land mobile blocking applied to a pager (assumption)";
 
 /// Receiver of the sensitivity variants that change its figures.
-const VARIANT: &str = "sensitivity variant, not the limits of a standard as such";
+const VARIANT: &str = "sensitivity variant, sources in docs/ASSUMPTIONS.md";
 
 /// Emission mask of the reference case.
 const MASK_1: &str = "EN 302 077 case 1";
@@ -78,7 +79,7 @@ fn receiver
 }
 
 /// Names the study of the second receiver with another selectivity, in dB.
-fn filter_only(name: &'static str, selectivity: f64) -> Result<NamedStudy, PhysicsError>
+fn land_mobile(name: &'static str, selectivity: f64) -> Result<NamedStudy, PhysicsError>
 {
     named(name, VARIANT, |study|
     {
@@ -201,7 +202,7 @@ pub fn powers() -> Result<[NamedStudy; 3], PhysicsError>
 pub fn receivers() -> Result<[NamedStudy; 2], PhysicsError>
 {
     Ok([
-        named("S3 EN 300 224-1", BASELINE, |_| Ok(()))?,
+        named("S3 EN 300 224", BASELINE, |_| Ok(()))?,
         second_receiver("S3 EN 300 113 blocking")?,
     ])
 }
@@ -216,14 +217,16 @@ pub fn sensitivity() -> Result<Vec<NamedStudy>, PhysicsError>
     Ok(vec![
         named("reference", BASELINE, |_| Ok(()))?,
         // The filter rejection S is the selectivity plus the 8 dB of the C/I.
-        receiver("S = 70 dB (ratio counted twice)", 62.0, -37.0)?,
-        receiver("S = 68 dB (extreme conditions)", 60.0, -37.0)?,
-        filter_only("EN 300 113 blocking, S = 92 dB", 84.0)?,
+        receiver("S = 78 dB (base station selectivity)", 70.0, -37.0)?,
+        receiver("S = 63 dB (extreme conditions)", 55.0, -37.0)?,
+        land_mobile("EN 300 113 blocking, S = 78 dB", 70.0)?,
+        land_mobile("EN 300 113 blocking, S = 92 dB", 84.0)?,
         exponent("gamma 3.7", 3.7)?,
         exponent("gamma 6.5", 6.5)?,
         mask_case_4()?,
         attenuated("pattern -1.8 dB (azimuth 100)", 1.8)?,
-        receiver("blocking derated 13 dB (OFDM peaks)", 70.0, -50.0)?,
+        receiver("TBR 7 blocking (ERMES pager)", 60.0, -38.0)?,
+        receiver("blocking derated 13 dB (OFDM peaks)", 60.0, -50.0)?,
         required("required C/I 0 dB", 0.0)?,
     ])
 }
@@ -316,6 +319,7 @@ mod tests
         let variants = sensitivity().unwrap();
         let blocking = defaults::en_300_113_blocking().unwrap();
         let named = |name| variants.iter().find(|named| named.name == name).unwrap();
+        assert_eq!(named("EN 300 113 blocking, S = 78 dB").study.receiver.blocking, blocking);
         assert_eq!(named("EN 300 113 blocking, S = 92 dB").study.receiver.blocking, blocking);
         assert_eq!(receivers().unwrap()[1].study.receiver.blocking, blocking);
     }

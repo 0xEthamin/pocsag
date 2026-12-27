@@ -374,7 +374,7 @@ fn receiver(w: Workspace, limits: Vec<ReceiverInput>) -> impl IntoView
     });
     let fields = view!
     {
-        {segments("Receiver limits", [(0, "EN 300 224-1"), (1, "EN 300 113")],
+        {segments("Receiver limits", [(0, "EN 300 224"), (1, "EN 300 113")],
             is_on, |_| false, choose)}
         {decimal(w, label("receiver.blocking_dbm", "Blocking", "dBm")
             .help("DAB+ power above which the receiver overloads."),
@@ -403,8 +403,9 @@ fn receiver(w: Workspace, limits: Vec<ReceiverInput>) -> impl IntoView
         {text(w, label("receiver.origin", "Source", ""),
             |s| s.receiver.origin.clone(), |s, x| s.receiver.origin = x)}
     };
-    let tip = "Limits of ETSI standards for base station and land mobile receivers. Applying them \
-               to a fire service pager is an assumption: no source gives the limits of a pager.";
+    let tip = "The selectivity is the ETSI limit for pagers (EN 300 224). The blocking levels are \
+               limits for base station (EN 300 224) and land mobile (EN 300 113) receivers. \
+               Applying them to a fire service pager is an assumption.";
     group("POCSAG receiver", Some(tip), true, fields, Some(more.into_any()))
 }
 

@@ -253,18 +253,24 @@ mod tests
     {
         let expected =
         [
-            ("1669 m", Direction::Both, "blocking", "6.4 km\u{b2}"),
-            ("2360 m", Direction::Both, "blocking", "12.8 km\u{b2}"),
-            ("773 m", Direction::Away, "unwanted emissions", "1.3 km\u{b2}"),
-            ("1180 m", Direction::Both, "blocking", "3.2 km\u{b2}"),
+            ("1669 m", Direction::Both, "blocking", "6.4 km\u{b2}", "blocking"),
+            ("2360 m", Direction::Both, "blocking", "12.8 km\u{b2}", "blocking"),
+            (
+                "852 m",
+                Direction::Away,
+                "unwanted emissions",
+                "1.3 km\u{b2}",
+                "blocking and interference",
+            ),
+            ("1180 m", Direction::Both, "blocking", "3.2 km\u{b2}", "blocking"),
         ];
-        for (study, (distance, direction, cause, size)) in bases().unwrap().iter().zip(expected)
+        for (study, expected) in bases().unwrap().iter().zip(expected)
         {
+            let (distance, direction, cause, size, area_cause) = expected;
             let expected = (distance.to_owned(), direction, cause, size.to_owned());
             assert_eq!(answer(study, Case::Geometry), expected);
-            // Also for EN 300 113, where the line gives another cause.
             let area = Area::new(&ready(study).unwrap(), Case::Geometry).unwrap();
-            assert_eq!(area.cause(), Some("blocking"));
+            assert_eq!(area.cause(), Some(area_cause));
         }
     }
 
@@ -275,10 +281,10 @@ mod tests
         let ready = ready(&study).unwrap();
         let line = Line::new(&ready.entry, Case::Edge);
         assert_eq!((reach(line.farthest), reach(line.blocking)),
-            ("3665 m".to_owned(), "1669 m".to_owned()));
+            ("3977 m".to_owned(), "1669 m".to_owned()));
         assert_eq!(line.cause, Some(Mechanism::UnwantedEmissions));
         let area = Area::new(&ready, Case::Edge).unwrap();
-        assert_eq!(area.size_text(), "31.0 km\u{b2}");
+        assert_eq!(area.size_text(), "36.5 km\u{b2}");
         assert_eq!(area.zones, [Zone::Interference, Zone::Both]);
         assert_eq!(area.cause(), Some("interference"));
     }

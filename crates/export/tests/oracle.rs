@@ -87,9 +87,7 @@ fn the_exported_tables_match_the_oracle()
         assert_eq!(tool.len(), oracle.len(), "{name}: rows");
         for (tool, oracle) in tool.iter().zip(&oracle)
         {
-            // `map.csv` alone has one more column in the tool, the last one.
-            let extra = usize::from(name == "map.csv");
-            assert_eq!(tool.len(), oracle.len() + extra, "{name}: columns");
+            assert_eq!(tool.len(), oracle.len(), "{name}: columns");
             for ((tool, oracle_cell), column) in tool.iter().zip(oracle).zip(1..)
             {
                 let place = format!("{name}, {}, column {column}", oracle[0]);
@@ -98,14 +96,10 @@ fn the_exported_tables_match_the_oracle()
         }
     };
     compare("scenarios.csv", 7, 30, &rounding(0.01));
-    compare("sensitivity.csv", 11, 30, &rounding(0.01));
+    compare("sensitivity.csv", 13, 30, &rounding(0.01));
     compare("mitigations.csv", 10, 30, &rounding(0.01));
     compare("s1_curves.csv", 162, 6, &rounding(0.01));
-    compare("map.csv", 13, 7, &|area| 0.05 + 0.001 * area);
-
-    // The oracle asserts that unwanted emissions exceed the selectivity part.
-    let areas = rows(&report.join("data/tool/map.csv"));
-    assert!(areas[1..].iter().all(|row| row[7] == "0.0"));
+    compare("map.csv", 13, 8, &|area| 0.05 + 0.001 * area);
 
     // The oracle adds four rows of context, which the model does not compute.
     let tool = rows(&report.join("data/tool/reference.csv"));

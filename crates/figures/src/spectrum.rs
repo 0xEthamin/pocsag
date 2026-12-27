@@ -88,7 +88,7 @@ pub fn spectrum(entry: &Entry, style: Style) -> Result<String, PhysicsError>
     plot.curve(&mut figure, &below, ORANGE, false, "");
     plot.curve(&mut figure, &above, ORANGE, false, "DAB+ mask");
     let text = format!("{} dBc", number(reading, 2));
-    plot.mark(&mut figure, (mhz(channel), reading), ORANGE, (-10.0, -8.0), &text);
+    plot.mark(&mut figure, (mhz(channel), reading), ORANGE, (10.0, 18.0), &text);
     let at = (plot.horizontal(mhz(channel)) - 8.0, plot.vertical(0.0) + 20.0);
     let text = match narrow
     {

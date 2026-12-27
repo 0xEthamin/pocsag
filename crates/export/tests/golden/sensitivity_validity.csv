@@ -6,20 +6,27 @@ reference,ci_near_m,none
 reference,ci_far_m,none
 reference,blk_m,none
 reference,edge_ci_m,none
-S = 70 dB (ratio counted twice),whole study,none
-S = 70 dB (ratio counted twice),oob_near_m,none
-S = 70 dB (ratio counted twice),oob_far_m,none
-S = 70 dB (ratio counted twice),ci_near_m,none
-S = 70 dB (ratio counted twice),ci_far_m,none
-S = 70 dB (ratio counted twice),blk_m,none
-S = 70 dB (ratio counted twice),edge_ci_m,none
-S = 68 dB (extreme conditions),whole study,none
-S = 68 dB (extreme conditions),oob_near_m,none
-S = 68 dB (extreme conditions),oob_far_m,none
-S = 68 dB (extreme conditions),ci_near_m,none
-S = 68 dB (extreme conditions),ci_far_m,none
-S = 68 dB (extreme conditions),blk_m,none
-S = 68 dB (extreme conditions),edge_ci_m,none
+S = 78 dB (base station selectivity),whole study,none
+S = 78 dB (base station selectivity),oob_near_m,none
+S = 78 dB (base station selectivity),oob_far_m,none
+S = 78 dB (base station selectivity),ci_near_m,none
+S = 78 dB (base station selectivity),ci_far_m,none
+S = 78 dB (base station selectivity),blk_m,none
+S = 78 dB (base station selectivity),edge_ci_m,none
+S = 63 dB (extreme conditions),whole study,none
+S = 63 dB (extreme conditions),oob_near_m,none
+S = 63 dB (extreme conditions),oob_far_m,none
+S = 63 dB (extreme conditions),ci_near_m,none
+S = 63 dB (extreme conditions),ci_far_m,none
+S = 63 dB (extreme conditions),blk_m,none
+S = 63 dB (extreme conditions),edge_ci_m,none
+"EN 300 113 blocking, S = 78 dB",whole study,none
+"EN 300 113 blocking, S = 78 dB",oob_near_m,none
+"EN 300 113 blocking, S = 78 dB",oob_far_m,none
+"EN 300 113 blocking, S = 78 dB",ci_near_m,none
+"EN 300 113 blocking, S = 78 dB",ci_far_m,none
+"EN 300 113 blocking, S = 78 dB",blk_m,none
+"EN 300 113 blocking, S = 78 dB",edge_ci_m,none
 "EN 300 113 blocking, S = 92 dB",whole study,none
 "EN 300 113 blocking, S = 92 dB",oob_near_m,none
 "EN 300 113 blocking, S = 92 dB",oob_far_m,none
@@ -55,6 +62,13 @@ pattern -1.8 dB (azimuth 100),ci_near_m,none
 pattern -1.8 dB (azimuth 100),ci_far_m,none
 pattern -1.8 dB (azimuth 100),blk_m,none
 pattern -1.8 dB (azimuth 100),edge_ci_m,none
+TBR 7 blocking (ERMES pager),whole study,none
+TBR 7 blocking (ERMES pager),oob_near_m,none
+TBR 7 blocking (ERMES pager),oob_far_m,none
+TBR 7 blocking (ERMES pager),ci_near_m,none
+TBR 7 blocking (ERMES pager),ci_far_m,none
+TBR 7 blocking (ERMES pager),blk_m,none
+TBR 7 blocking (ERMES pager),edge_ci_m,none
 blocking derated 13 dB (OFDM peaks),whole study,none
 blocking derated 13 dB (OFDM peaks),oob_near_m,none
 blocking derated 13 dB (OFDM peaks),oob_far_m,none
