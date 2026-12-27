@@ -2,6 +2,7 @@
 //! marks it as an assumption.
 
 use crate::error::PhysicsError;
+use crate::geo::Geographic;
 use crate::mask::EmissionMask;
 use crate::pattern::HorizontalPattern;
 use crate::propagation::LogDistance;
@@ -69,6 +70,26 @@ pub fn en_300_113_blocking() -> Result<Blocking, PhysicsError>
 {
     let (nearest, farthest) = (Hertz::new(1e6)?, Hertz::new(10e6)?);
     Ok(Blocking { level: Dbm::new(-23.0)?, nearest, farthest })
+}
+
+/// Returns the position of the DAB+ transmitter in Metz.
+///
+/// # Errors
+///
+/// None in practice: the constructor accepts the values.
+pub fn dab_site() -> Result<Geographic, PhysicsError>
+{
+    Geographic::new(49.1214, 6.1293)
+}
+
+/// Returns the position of the POCSAG transmitter in Metz.
+///
+/// # Errors
+///
+/// None in practice: the constructor accepts the values.
+pub fn pocsag_site() -> Result<Geographic, PhysicsError>
+{
+    Geographic::new(49.1133, 6.1862)
 }
 
 /// Returns the blocking limit of the baseline receiver (EN 300 224-1 clause

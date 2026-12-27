@@ -8,8 +8,8 @@ runs the same Rust code to produce the data and figures of the report.
 | Crate | Role | Depends on | Rigour |
 |---|---|---|---|
 | `crates/physics` | Pure computation: units, mask, receiver, propagation, criteria, solver, grid | nothing | strict |
-| `crates/scenarios` | TOML scenario files: parsing and validation | `physics`, `serde`, `toml` | strict |
-| `crates/figures` | SVG figures and CSV tables, returned as text | `physics` | relaxed |
+| `crates/scenarios` | Studies of the report, TOML scenario files: parsing and validation | `physics`, `serde`, `toml` | strict |
+| `crates/figures` | SVG figures and CSV tables, returned as text, and exclusion areas | `physics` | relaxed |
 | `crates/export` | Writes the output of `figures` to disk | all of the above | relaxed |
 | `crates/web` | User interface | all but `export`, `leptos` | relaxed |
 | `xtask` | Style gate | nothing | relaxed |
@@ -51,8 +51,20 @@ Rebuild with `docker build --pull` to get the latest 2.x release.
 
 `figures` returns SVG text. The page inserts it and the exporter saves it, so
 the report shows the curves of the tool. A JavaScript library would need a
-second implementation for the report. `rsvg-convert -f pdf` converts the files
-for LaTeX.
+second implementation for the report. Each figure states its assumptions and,
+in a separate block, the validity flags of the model.
+
+`rsvg-convert` converts the files for LaTeX. It stores the background of a map
+without compression (21 MB), which Ghostscript reduces to 2 MB:
+
+```sh
+cd REPORT_DIR/figures
+for f in *.svg; do
+  rsvg-convert -f pdf "$f" | gs -q -dNOPAUSE -dBATCH -sDEVICE=pdfwrite \
+    -dDownsampleColorImages=false -dAutoFilterColorImages=false \
+    -dColorImageFilter=/DCTEncode -sOutputFile="${f%.svg}.pdf" -
+done
+```
 
 ### Exclusion map: Leaflet over IGN backgrounds
 
@@ -63,7 +75,7 @@ for LaTeX.
 - `physics` computes the limiting mechanism at each point. The page draws the
   areas over the background. The exporter draws them over the same image.
 - `tools/basemap/fetch.py` downloads the images again. Changing their corners
-  requires the same change in `site-map.js`.
+  requires the same change in `site-map.js` and in `crates/figures/src/map.rs`.
 - Leaflet 1.9.4 is copied in `crates/web/vendor/leaflet`, with its licence.
 
 ### Exporter
@@ -72,7 +84,8 @@ for LaTeX.
 
 Tables go to `REPORT_DIR/data/tool` and figures to `REPORT_DIR/figures`. The
 oracle owns the files directly under `REPORT_DIR/data`, so the tool never
-overwrites the values that check it.
+overwrites the values that check it. The exporter refuses a directory inside the
+repository and an output that is a symbolic link. The maps refer to `plan.jpg`, which it copies next to them.
 
 ## Rules of the computation core
 
@@ -92,10 +105,11 @@ overwrites the values that check it.
 |---|---|
 | Case study, tolerance 0.1 dB and 1 m | `crates/physics/tests/case_study.rs` |
 | Three scenarios against the oracle, within its rounding (0.01 dB, 0.01 m) | `crates/scenarios/tests/reference.rs` |
+| Exported tables against the oracle | `crates/export/tests/oracle.rs` |
 | Unit and property tests | next to the code |
 
-`reference.rs` runs `tools/oracle/case_study.py` in a temporary directory and
-reads its CSV tables. No copy of the values can go stale. The tests need
+Both oracle tests run `tools/oracle/case_study.py` in a temporary directory and
+read its CSV tables. No copy of the values can go stale. The tests need
 `python3`.
 
 ## Dependencies

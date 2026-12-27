@@ -140,4 +140,14 @@ with E the EIRP concerned and P_max the maximum level (-115 dBm or P_blk).
 
 **Exclusion area.** Set of points where at least one criterion fails, with the
 criterion that fails at each point. On the map the pattern attenuation applies
-to the DAB+ link, interpolated linearly in dB between two azimuths.
+to the DAB+ link, interpolated linearly in dB between two azimuths. Where both
+criteria fail, the lowest margin names the limiting mechanism.
+
+**Map coordinates.** The map is a plane tangent to the WGS 84 ellipsoid at the
+DAB+ tower. With phi its latitude, M and N the radii of curvature along the
+meridian and across it:
+
+    east = N cos(phi) (lon - lon0)      north = M (lat - lat0)
+
+The scales of the tower apply everywhere. The east coordinate is 0.2 % too long
+10 km to the north of Metz.

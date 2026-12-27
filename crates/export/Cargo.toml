@@ -7,5 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[dependencies]
+figures = { path = "../figures" }
+physics = { path = "../physics" }
+scenarios = { path = "../scenarios" }
+
 [lints]
 workspace = true

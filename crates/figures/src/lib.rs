@@ -2,33 +2,25 @@
 //!
 //! The web page and the exporter call the same functions, so the report shows
 //! the curves of the tool. Functions return text and write no file.
+//!
+//! A figure carries its assumptions and, in a separate block, the validity
+//! flags of the model.
 
-/// Appends `text` to `out` with the XML special characters escaped.
-pub fn escape_into(text: &str, out: &mut String)
-{
-    for character in text.chars()
-    {
-        match character
-        {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            other => out.push(other),
-        }
-    }
-}
+mod bars;
+mod curves;
+mod entry;
+mod error;
+mod map;
+mod notes;
+mod plot;
+mod spectrum;
+mod svg;
+pub mod tables;
 
-#[cfg(test)]
-mod tests
-{
-    use super::*;
-
-    #[test]
-    fn escapes_markup()
-    {
-        let mut out = String::new();
-        escape_into("<a b=\"c\"> & d", &mut out);
-        assert_eq!(out, "&lt;a b=&quot;c&quot;&gt; &amp; d");
-    }
-}
+pub use bars::{Palette, comparison};
+pub use curves::{case_study, levels, ratios};
+pub use entry::Entry;
+pub use error::FigureError;
+pub use map::{Basemap, ExclusionMap, METZ};
+pub use spectrum::spectrum;
+pub use svg::escape_into;

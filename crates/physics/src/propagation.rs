@@ -48,6 +48,20 @@ impl LogDistance
         self.frequency
     }
 
+    /// Returns the reference distance d0.
+    #[must_use]
+    pub fn reference(self) -> Metres
+    {
+        self.reference
+    }
+
+    /// Returns the path loss exponent gamma.
+    #[must_use]
+    pub fn exponent(self) -> f64
+    {
+        self.exponent
+    }
+
     /// Returns the wavelength in metres.
     #[must_use]
     pub fn wavelength(self) -> f64
@@ -120,6 +134,13 @@ mod tests
     {
         assert!(model(4.0).covers(Metres::new(100.0).unwrap()));
         assert!(!model(4.0).covers(Metres::new(99.9).unwrap()));
+    }
+
+    #[test]
+    fn returns_its_parameters()
+    {
+        assert_eq!(model(3.7).reference(), Metres::new(100.0).unwrap());
+        assert!((model(3.7).exponent() - 3.7).abs() < 1e-12);
     }
 
     #[test]

@@ -10,6 +10,7 @@
 
 pub mod defaults;
 mod error;
+mod geo;
 mod grid;
 mod mask;
 mod model;
@@ -21,6 +22,7 @@ mod study;
 mod units;
 
 pub use error::PhysicsError;
+pub use geo::{Geographic, LocalFrame};
 pub use grid::{Grid, Layout};
 pub use mask::EmissionMask;
 pub use model::{Assessment, Case, Domain, Emissions, Mechanism, Model, Side};

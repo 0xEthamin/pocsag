@@ -7,8 +7,8 @@ blocking.
 
 School project, EMC course, ISEP.
 
-**Status:** the page shows the two sites on a map of Metz. The computation core
-is not implemented yet.
+**Status:** the computation core and the exporter of the report data work. The
+page only shows the two sites on a map of Metz.
 
 ## Run
 
@@ -23,6 +23,13 @@ For development, with [Trunk](https://trunkrs.dev):
 
 ```sh
 cd crates/web && trunk serve
+```
+
+To write the tables and figures of the report in an existing directory outside
+this repository:
+
+```sh
+cargo run -p export -- REPORT_DIR
 ```
 
 Rust and its targets install from `rust-toolchain.toml`. The tests also need

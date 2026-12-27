@@ -1,0 +1,287 @@
+//! Levels and C/I against distance, on the line of the two sites.
+
+use physics::{Assessment, Case, Metres, Side};
+
+use crate::entry::{Entry, distance, reach};
+use crate::error::FigureError;
+use crate::notes;
+use crate::plot::{Axis, Plot};
+use crate::svg::{AQUA, BLUE, Figure, INK, Item, Key, MUTED, ORANGE, VIOLET};
+
+/// Points of a curve.
+const POINTS: u16 = 240;
+
+/// Label of the distance axis.
+const DISTANCE: &str = "Distance from the DAB+ transmitter (m)";
+
+/// Solid line in a legend.
+const SOLID: Key = Key::Line { dashed: false };
+
+/// Dashed line in a legend.
+const DASHED: Key = Key::Line { dashed: true };
+
+/// Returns the range of the curves: from d0 to d0 before the POCSAG transmitter.
+fn range(entry: &Entry) -> Result<(f64, f64), FigureError>
+{
+    let nearest = entry.study.propagation.reference().value();
+    let farthest = entry.study.separation.value() - nearest;
+    if farthest < 2.0 * nearest
+    {
+        return Err(FigureError::SitesTooClose);
+    }
+    Ok((nearest, farthest))
+}
+
+/// Evaluates one side of the DAB+ transmitter, case A, over [`range`].
+fn sweep(entry: &Entry, side: Side) -> Result<Vec<(f64, Assessment)>, FigureError>
+{
+    let (first, last) = range(entry)?;
+    let mut points = Vec::with_capacity(usize::from(POINTS) + 1);
+    for index in 0..=POINTS
+    {
+        let x = first * (last / first).powf(f64::from(index) / f64::from(POINTS));
+        points.push((x, entry.model.on_axis(side, Metres::new(x)?, Case::Geometry)));
+    }
+    Ok(points)
+}
+
+/// Returns a curve from evaluated points.
+fn curve(points: &[(f64, Assessment)], value: impl Fn(&Assessment) -> f64) -> Vec<(f64, f64)>
+{
+    points.iter().map(|(x, point)| (*x, value(point))).collect()
+}
+
+/// Returns a linear axis that covers curves and thresholds.
+fn axis<'a>(label: &'a str, curves: &[&[(f64, f64)]], thresholds: &[f64], step: f64) -> Axis<'a>
+{
+    let values = || curves.iter().flat_map(|curve| curve.iter().map(|(_, y)| *y));
+    let values = || values().chain(thresholds.iter().copied());
+    let min = values().fold(f64::INFINITY, f64::min);
+    let max = values().fold(f64::NEG_INFINITY, f64::max);
+    Axis::linear(label, min, max, step)
+}
+
+/// Draws the received levels between the two sites, with the thresholds.
+///
+/// # Errors
+///
+/// Rejects sites closer than three times d0.
+pub fn levels(entry: &Entry) -> Result<String, FigureError>
+{
+    let points = sweep(entry, Side::Towards)?;
+    let required = entry.study.criterion.ratio.value();
+    let ratio = notes::number(required, 1);
+    let blocking = entry.study.receiver.blocking.level.value();
+    let sensitivity = entry.study.receiver.sensitivity.value();
+    let dab = curve(&points, |point| point.dab.value());
+    let wanted = curve(&points, |point| point.wanted.value());
+    let allowed = curve(&points, |point| point.wanted.value() - required);
+    let interference = curve(&points, |point| point.interference.value());
+    let selectivity = curve(&points, |point| point.selectivity.value());
+
+    let mut figure = Figure::new(
+        &format!("{}: received levels between the two sites", entry.name),
+        &format!(
+            "The C/I criterion fails where the total interference exceeds C - {ratio} dB. \
+             Blocking fails where the DAB+ power exceeds its threshold.",
+        ),
+    );
+    let allowed_name = format!("C - {ratio} dB");
+    let items: [Item; 6] =
+    [
+        (SOLID, BLUE, "Received DAB+ power"),
+        (SOLID, ORANGE, "Total interference I"),
+        (SOLID, AQUA, "Selectivity part of I"),
+        (SOLID, INK, "Wanted signal C"),
+        (DASHED, INK, &allowed_name),
+        (DASHED, MUTED, "Receiver thresholds"),
+    ];
+    figure.legend(&items);
+    let (first, last) = range(entry)?;
+    let curves: [&[_]; 5] = [&dab, &wanted, &allowed, &interference, &selectivity];
+    let y = axis("Level (dBm)", &curves, &[blocking, sensitivity], 20.0);
+    let mut plot = Plot::new(&mut figure, Axis::distance(DISTANCE, first, last), y);
+    plot.threshold(&mut figure, blocking, &format!("Blocking {} dBm", notes::number(blocking, 1)));
+    let name = format!("Sensitivity {} dBm", notes::number(sensitivity, 1));
+    plot.threshold(&mut figure, sensitivity, &name);
+    plot.curve(&mut figure, &selectivity, AQUA, false, "Selectivity part of I");
+    plot.curve(&mut figure, &interference, ORANGE, false, "Total I");
+    plot.curve(&mut figure, &allowed, INK, true, &allowed_name);
+    plot.curve(&mut figure, &wanted, INK, false, "Wanted signal C");
+    plot.curve(&mut figure, &dab, BLUE, false, "DAB+ power");
+
+    let protection = entry.model.protection();
+    let near = protection.interference.towards;
+    let shown = |x: &f64| (first..=last).contains(x);
+    if let Some(x) = distance(near).filter(shown)
+    {
+        let level = entry.model.on_axis(Side::Towards, Metres::new(x)?, Case::Geometry);
+        let text = format!("C/I = {ratio} dB: {}, POCSAG side", reach(near));
+        let at = (x, level.interference.value());
+        plot.mark(&mut figure, at, ORANGE, (10.0, -52.0), &text);
+    }
+    if let Some(x) = distance(protection.blocking).filter(shown)
+    {
+        let text = format!("blocking: {}", reach(protection.blocking));
+        plot.mark(&mut figure, (x, blocking), BLUE, (8.0, -8.0), &text);
+    }
+    plot.finish(&mut figure);
+    let mut assumptions = assumptions(entry);
+    assumptions.push(format!(
+        "On the opposite side, not drawn, the C/I criterion holds from {}.",
+        reach(protection.interference.away),
+    ));
+    let limits =
+    [
+        ("the C/I distance, POCSAG side", near),
+        ("the C/I distance, opposite side", protection.interference.away),
+        ("the blocking distance", protection.blocking),
+    ];
+    figure.notes(&[
+        ("Assumptions", &assumptions),
+        ("Validity", &notes::validity(entry, &limits, Some(range(entry)?))),
+    ]);
+    Ok(figure.finish())
+}
+
+/// Draws C/I on both sides of the DAB+ transmitter, with the required ratio.
+///
+/// # Errors
+///
+/// Rejects sites closer than three times d0.
+pub fn ratios(entry: &Entry) -> Result<String, FigureError>
+{
+    let required = entry.study.criterion.ratio.value();
+    let ratio = notes::number(required, 1);
+    let (towards, away) = (sweep(entry, Side::Towards)?, sweep(entry, Side::Away)?);
+    let towards = curve(&towards, |point| point.ratio.value());
+    let away = curve(&away, |point| point.ratio.value());
+    let limits = entry.model.protection().interference;
+
+    let mut figure = Figure::new(
+        &format!("{}: C/I on both sides of the DAB+ transmitter", entry.name),
+        "I is the total interference: unwanted emissions plus the selectivity part. \
+         Blocking is a separate criterion and is not shown.",
+    );
+    figure.legend(&[
+        (SOLID, INK, "Towards the POCSAG transmitter"),
+        (SOLID, VIOLET, "Opposite side"),
+        (DASHED, MUTED, "Required C/I"),
+    ]);
+    let (first, last) = range(entry)?;
+    let y = axis("C/I (dB)", &[&towards, &away], &[required], 20.0);
+    let mut plot = Plot::new(&mut figure, Axis::distance(DISTANCE, first, last), y);
+    plot.threshold(&mut figure, required, &format!("Required C/I {ratio} dB"));
+    plot.curve(&mut figure, &away, VIOLET, false, "Opposite side");
+    plot.curve(&mut figure, &towards, INK, false, "Towards POCSAG");
+    let marks =
+    [
+        (limits.towards, INK, (-10.0, -8.0), "POCSAG side"),
+        (limits.away, VIOLET, (8.0, 18.0), "opposite side"),
+    ];
+    for (limit, colour, shift, side) in marks
+    {
+        if let Some(x) = distance(limit).filter(|x| (first..=last).contains(x))
+        {
+            let text = format!("{}, {side}", reach(limit));
+            plot.mark(&mut figure, (x, required), colour, shift, &text);
+        }
+    }
+    plot.finish(&mut figure);
+    let limits =
+    [
+        ("the POCSAG side distance", limits.towards),
+        ("the opposite side distance", limits.away),
+    ];
+    figure.notes(&[
+        ("Assumptions", &assumptions(entry)),
+        ("Validity", &notes::validity(entry, &limits, Some(range(entry)?))),
+    ]);
+    Ok(figure.finish())
+}
+
+/// Draws the curves of the course case study: unwanted emissions alone.
+///
+/// # Errors
+///
+/// Rejects sites closer than three times d0.
+pub fn case_study(entry: &Entry) -> Result<String, FigureError>
+{
+    let points = sweep(entry, Side::Towards)?;
+    let ratio = notes::number(entry.study.criterion.ratio.value(), 1);
+    let sensitivity = entry.study.receiver.sensitivity.value();
+    let wanted = curve(&points, |point| point.wanted.value());
+    let unwanted = curve(&points, |point| point.unwanted.value());
+    let limit = entry.model.protection().unwanted.towards;
+    let total = entry.model.protection().interference;
+
+    let mut figure = Figure::new(
+        "Course case study: unwanted emissions alone",
+        "Reproduces slide 13. The interference holds neither the selectivity part nor blocking, \
+         so the distance is not the protection distance of this study.",
+    );
+    figure.legend(&[
+        (SOLID, INK, "Wanted signal C"),
+        (SOLID, ORANGE, "Unwanted emissions in the channel"),
+        (DASHED, MUTED, "Receiver sensitivity"),
+    ]);
+    let (first, last) = range(entry)?;
+    let y = axis("Level (dBm)", &[&wanted, &unwanted], &[sensitivity], 20.0);
+    let mut plot = Plot::new(&mut figure, Axis::distance(DISTANCE, first, last), y);
+    let name = format!("Sensitivity {} dBm", notes::number(sensitivity, 1));
+    plot.threshold(&mut figure, sensitivity, &name);
+    plot.curve(&mut figure, &unwanted, ORANGE, false, "Unwanted emissions");
+    plot.curve(&mut figure, &wanted, INK, false, "Wanted signal C");
+    if let Some(x) = distance(limit).filter(|x| (first..=last).contains(x))
+    {
+        let level = entry.model.on_axis(Side::Towards, Metres::new(x)?, Case::Geometry);
+        let text = format!("C/I = {ratio} dB: {}", reach(limit));
+        plot.mark(&mut figure, (x, level.unwanted.value()), ORANGE, (8.0, -10.0), &text);
+    }
+    plot.finish(&mut figure);
+    let marked =
+    [
+        ("the C/I distance", limit),
+        ("the POCSAG side distance with the selectivity part", total.towards),
+        ("the opposite side distance with the selectivity part", total.away),
+    ];
+    let emissions = entry.model.emissions();
+    let level = emissions.mask_level - entry.study.dab.conducted;
+    let assumptions =
+    [
+        format!(
+            "Mask level {} dBc in 4 kHz, as rounded on slide 11. In-band EIRP {} dBm \
+             (slide 11 prints -3.35 dBm, an arithmetic error).",
+            notes::number(level.value(), 2),
+            notes::number(emissions.unwanted.value(), 2),
+        ),
+        format!(
+            "Criterion: C/I of {ratio} dB, POCSAG side. With the selectivity part (S = {} dB, flat \
+             over the block, assumption), it holds from {} on the POCSAG side and {} on the \
+             opposite side.",
+            notes::number(entry.model.emissions().rejection.value(), 1),
+            reach(total.towards),
+            reach(total.away),
+        ),
+        notes::wanted(entry),
+        notes::path(entry),
+        notes::line_of_sites(entry),
+    ];
+    figure.notes(&[
+        ("Assumptions", &assumptions),
+        ("Validity", &notes::limit_validity(&marked, Some(range(entry)?))),
+    ]);
+    Ok(figure.finish())
+}
+
+/// Returns the assumptions of the distance curves.
+fn assumptions(entry: &Entry) -> Vec<String>
+{
+    vec![
+        notes::transmitter(entry),
+        notes::wanted(entry),
+        notes::receiver(entry),
+        notes::path(entry),
+        notes::line_of_sites(entry),
+    ]
+}

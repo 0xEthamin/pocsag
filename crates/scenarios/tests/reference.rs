@@ -13,8 +13,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs, process};
 
-use physics::{Assessment, Case, Contour, Criterion, Db, Dbm, EmissionMask, Hertz, LogDistance};
-use physics::{Limit, Mechanism, Metres, Model, Position, Reach, Side, Study, defaults};
+use physics::{Assessment, Case, Contour, Dbm, Limit, Mechanism, Metres, Model, Position, Reach};
+use physics::{Side, Study};
+use scenarios::cases::{self, NamedStudy};
 
 /// Accepted difference with a value rounded to two decimals.
 const TOLERANCE: f64 = 0.01;
@@ -97,11 +98,6 @@ fn close(text: &str, got: f64, tolerance: f64, place: &str)
     assert!((got - want).abs() <= tolerance, "{place}: tool {got}, oracle {want}");
 }
 
-fn db(value: f64) -> Db
-{
-    Db::new(value).unwrap()
-}
-
 fn dbm(value: f64) -> Dbm
 {
     Dbm::new(value).unwrap()
@@ -120,84 +116,6 @@ fn distance(contour: Contour) -> Metres
         Contour::At(distance) => distance,
         other => panic!("no crossing: {other:?}"),
     }
-}
-
-/// Returns the reference study after a change.
-fn study(change: impl FnOnce(&mut Study)) -> Study
-{
-    let mut study = defaults::reference().unwrap();
-    change(&mut study);
-    study
-}
-
-/// Returns the reference study at another conducted power, in watts.
-fn powered(watts: f64) -> Study
-{
-    study(|study| study.dab.conducted = Dbm::from_watts(watts).unwrap())
-}
-
-/// Returns the reference study with another selectivity and blocking level.
-fn receiver(selectivity: f64, blocking: f64) -> Study
-{
-    study(|study|
-    {
-        study.receiver.selectivity = db(selectivity);
-        study.receiver.blocking.level = dbm(blocking);
-    })
-}
-
-/// Returns the reference study with another path loss exponent.
-fn exponent(gamma: f64) -> Study
-{
-    study(|study|
-    {
-        let frequency = study.pocsag.frequency;
-        study.propagation = LogDistance::new(frequency, metres(100.0), gamma).unwrap();
-    })
-}
-
-/// Builds a relative mask in 4 kHz from offsets in MHz and attenuations in dB.
-fn relative_mask(points: &[(f64, f64)]) -> EmissionMask
-{
-    let points: Vec<_> =
-        points.iter().map(|(x, y)| (Hertz::new(x * 1e6).unwrap(), db(*y))).collect();
-    EmissionMask::new(Hertz::new(4e3).unwrap(), &points, None).unwrap()
-}
-
-/// Case 4 of EN 302 077 clause 4.2.5.2, table 5, medium power column.
-fn mask_case_4() -> EmissionMask
-{
-    relative_mask(&[(0.77, 26.0), (0.97, 78.0), (2.2, 126.0), (3.0, 126.0)])
-}
-
-/// Three scenarios of `docs/ASSUMPTIONS.md`, by the names of the oracle.
-fn scenarios() -> Vec<(&'static str, Study)>
-{
-    let improved = defaults::en_300_113_blocking().unwrap();
-    vec![
-        ("S1 reference", study(|_| ())),
-        ("S2 250 W", powered(250.0)),
-        ("S2 1 kW", powered(1000.0)),
-        ("S2 4 kW", powered(4000.0)),
-        ("S3 EN 300 224-1", study(|_| ())),
-        ("S3 EN 300 113 blocking", study(|study| study.receiver.blocking = improved)),
-    ]
-}
-
-/// Variants of the first scenario, by the names of the oracle.
-fn sensitivity() -> Vec<(&'static str, Study)>
-{
-    vec![
-        ("reference", study(|_| ())),
-        ("S = 70 dB (ratio counted twice)", receiver(62.0, -37.0)),
-        ("S = 68 dB (extreme conditions)", receiver(60.0, -37.0)),
-        ("EN 300 113 blocking, S = 92 dB", receiver(84.0, -23.0)),
-        ("gamma 3.7", exponent(3.7)),
-        ("gamma 6.5", exponent(6.5)),
-        ("mask case 4", study(|study| study.dab.mask = mask_case_4())),
-        ("pattern -1.8 dB (azimuth 100)", study(|study| study.dab.axis_attenuation = db(1.8))),
-        ("blocking derated 13 dB (OFDM peaks)", receiver(70.0, -50.0)),
-    ]
 }
 
 /// Value of a column.
@@ -284,12 +202,12 @@ fn result(column: &str, study: &Study) -> Value
 }
 
 /// Compares each column of a table with the studies of the same names.
-fn compare(table: &Table, studies: &[(&str, Study)])
+fn compare(table: &Table, studies: &[NamedStudy])
 {
-    let names: Vec<_> = studies.iter().map(|(name, _)| *name).collect();
+    let names: Vec<_> = studies.iter().map(|named| named.name).collect();
     assert_eq!(table.cases(), names);
     assert_eq!(table.header.len(), 30, "columns");
-    for (row, (name, study)) in table.rows.iter().zip(studies)
+    for (row, NamedStudy { name, study, .. }) in table.rows.iter().zip(studies)
     {
         for (column, text) in table.header.iter().zip(row).skip(1)
         {
@@ -306,20 +224,23 @@ fn compare(table: &Table, studies: &[(&str, Study)])
 #[test]
 fn the_three_scenarios_match_the_oracle()
 {
-    compare(&Oracle::run("scenarios").table("scenarios.csv"), &scenarios());
+    let mut studies = vec![cases::reference().unwrap()];
+    studies.extend(cases::powers().unwrap());
+    studies.extend(cases::receivers().unwrap());
+    compare(&Oracle::run("scenarios").table("scenarios.csv"), &studies);
 }
 
 #[test]
 fn the_sensitivity_variants_match_the_oracle()
 {
-    compare(&Oracle::run("sensitivity").table("sensitivity.csv"), &sensitivity());
+    compare(&Oracle::run("sensitivity").table("sensitivity.csv"), &cases::sensitivity().unwrap());
 }
 
 #[test]
 fn the_curves_match_the_oracle()
 {
     let table = Oracle::run("curves").table("s1_curves.csv");
-    let model = Model::new(&defaults::reference().unwrap()).unwrap();
+    let model = Model::new(&cases::reference().unwrap().study).unwrap();
     assert_eq!((table.header.len(), table.rows.len()), (6, 161), "columns and rows");
     for row in &table.rows
     {
@@ -345,13 +266,9 @@ fn the_curves_match_the_oracle()
 fn the_reference_values_match_the_oracle()
 {
     let table = Oracle::run("reference").table("reference.csv");
-    let reference = study(|study|
-    {
-        study.criterion = Criterion { ratio: db(0.0), ..study.criterion };
-    });
-    // Slide 11 rounds the mask level at the POCSAG offset to 72.5 dB.
-    let mut rounded = reference.clone();
-    rounded.dab.mask = relative_mask(&[(0.77, 72.5), (3.0, 72.5)]);
+    let reference = cases::reference().unwrap().study;
+    let rounded = cases::case_study().unwrap().study;
+    let mask_case_4 = cases::mask_case_4().unwrap().study.dab.mask;
 
     let model = Model::new(&reference).unwrap();
     let slides = Model::new(&rounded).unwrap();
@@ -387,7 +304,7 @@ fn the_reference_values_match_the_oracle()
             "log-distance loss at 1 km" => reference.propagation.loss(one_km).value(),
             "mask case 4 at offset" =>
             {
-                let level = mask_case_4().level(terms.offset, dbm(60.0)).unwrap();
+                let level = mask_case_4.level(terms.offset, dbm(60.0)).unwrap();
                 (level - dbm(60.0)).value()
             }
             // Context for the report, outside the model.

@@ -105,8 +105,10 @@ aerial image. They agree within 25 m.
 | DAB+ transmitter | 49.1214, 6.1293 | deg | **Assumption**: OpenStreetMap way 136755667, "Tour Hertzienne", operator TDF, 70 m from marker B of CS slide 10 |
 | POCSAG transmitter | 49.1133, 6.1862 | deg | **Assumption**: marker A of CS slide 10, read on the aligned view |
 
-These positions are 4.24 km apart. The distance curves and the protection
-distances use the 4.2 km of CS slide 12.
+These positions are 4.25 km apart on the WGS 84 ellipsoid (semi-major axis
+6 378 137 m, inverse flattening 298.257223563, EPSG:4326). The distance curves
+and the protection distances use the 4.2 km of CS slide 12. The map uses the
+positions.
 
 ## Protection criterion
 

@@ -328,10 +328,18 @@ dependencies = [
 [[package]]
 name = "export"
 version = "0.1.0"
+dependencies = [
+ "figures",
+ "physics",
+ "scenarios",
+]
 
 [[package]]
 name = "figures"
 version = "0.1.0"
+dependencies = [
+ "physics",
+]
 
 [[package]]
 name = "form_urlencoded"

@@ -226,6 +226,7 @@ sensitivity = [
     run("mask case 4", P1K, BLK_224, relative=MASK_CASE4_DBC),
     run("pattern -1.8 dB (azimuth 100)", P1K, BLK_224, a=1.8),
     run("blocking derated 13 dB (OFDM peaks)", P1K, BLK_224 - 13.0),
+    run("required C/I 0 dB", P1K, BLK_224, s=ACS, ratio=0.0),
 ]
 
 # Case study lock (slides 11 and 13): 0.1 dB and 1 m
@@ -268,6 +269,78 @@ for i in range(161):
                   "i_sel_dbm": s1["sel_eirp_dbm"] - loss(x), "p_dab_dbm": s1["eirp_dbm"] - loss(x),
                   "ci_db": c - (s1["tot_eirp_dbm"] - loss(x))})
 
+# ===========================================================================
+# Exclusion areas on the map of Metz, by integration over azimuth and distance.
+# ===========================================================================
+SITE_DAB, SITE_POCSAG = (49.1214, 6.1293), (49.1133, 6.1862)
+PATTERN = [0.6, 0.2, 0.0, 0.1, 0.4, 0.8, 1.2, 1.6, 1.8, 1.9, 1.8, 1.5, 1.2, 0.8, 0.4, 0.2, 0.1, 0.2,
+           0.6, 1.4, 2.6, 4.0, 5.6, 7.0, 8.1, 8.6, 8.7, 8.7, 8.7, 8.5, 7.9, 6.9, 5.4, 3.9, 2.5, 1.4]
+
+
+def vincenty(start, end):
+    """Distance in metres and azimuth in radians on the WGS 84 ellipsoid."""
+    a, f = 6378137.0, 1 / 298.257223563
+    b = a * (1 - f)
+    u1, u2 = (math.atan((1 - f) * math.tan(math.radians(p[0]))) for p in (start, end))
+    su1, cu1, su2, cu2 = math.sin(u1), math.cos(u1), math.sin(u2), math.cos(u2)
+    dlon = lon = math.radians(end[1] - start[1])
+    for _ in range(100):
+        sl, cl = math.sin(lon), math.cos(lon)
+        ss = math.hypot(cu2 * sl, cu1 * su2 - su1 * cu2 * cl)
+        cs = su1 * su2 + cu1 * cu2 * cl
+        sigma = math.atan2(ss, cs)
+        sa = cu1 * cu2 * sl / ss
+        ca2 = 1 - sa * sa
+        cm = cs - 2 * su1 * su2 / ca2
+        k = f / 16 * ca2 * (4 + f * (4 - 3 * ca2))
+        lon = dlon + (1 - k) * f * sa * (
+            sigma + k * ss * (cm + k * cs * (2 * cm * cm - 1)))
+    u = ca2 * (a * a - b * b) / (b * b)
+    ka = 1 + u / 16384 * (4096 + u * (-768 + u * (320 - 175 * u)))
+    kb = u / 1024 * (256 + u * (-128 + u * (74 - 47 * u)))
+    ds = kb * ss * (cm + kb / 4 * (cs * (2 * cm * cm - 1)
+                    - kb / 6 * cm * (4 * ss * ss - 3) * (4 * cm * cm - 3)))
+    return b * ka * (sigma - ds), math.atan2(cu2 * sl, cu1 * su2 - su1 * cu2 * cl)
+
+
+SITES_M, SITES_AZ = vincenty(SITE_DAB, SITE_POCSAG)
+
+
+def areas(row, wanted_level=None, rays=360, step=10.0, reach=5000.0):
+    """Areas in km2 where the criteria fail, and by lowest margin."""
+    total = {"excluded_km2": 0.0, "blocking_limits_km2": 0.0, "emissions_limit_km2": 0.0,
+             "blocking_fails_km2": 0.0, "ci_fails_km2": 0.0}
+    assert row["oob_eirp_dbm"] > row["sel_eirp_dbm"]
+    for i in range(rays):
+        az = 360 * (i + 0.5) / rays
+        low, part = int(az // 10), az % 10 / 10
+        a = PATTERN[low] * (1 - part) + PATTERN[(low + 1) % 36] * part
+        turn = math.cos(math.radians(az) - SITES_AZ)
+        for j in range(int(reach / step)):
+            r = (j + 0.5) * step
+            cell = r * step * 2 * math.pi / rays / 1e6
+            c = wanted_level
+            if c is None:
+                c = eirp_pocsag - loss(math.sqrt(r * r + SITES_M ** 2 - 2 * r * SITES_M * turn))
+            ci = c - (row["tot_eirp_dbm"] - a - loss(r)) - row["ratio_db"]
+            blk = row["blk_dbm"] - (row["eirp_dbm"] - a - loss(r))
+            total["blocking_fails_km2"] += cell * (blk < 0)
+            total["ci_fails_km2"] += cell * (ci < 0)
+            if min(ci, blk) < 0:
+                assert r < reach - step
+                total["excluded_km2"] += cell
+                total["blocking_limits_km2" if blk < ci else "emissions_limit_km2"] += cell
+    return total
+
+
+exclusion = [{"case": row["case"], "wanted": label, **areas(row, level)}
+             for row in scenarios for label, level in (("A", None), ("B", W_TEST))]
+print("--- map ---")
+print(f"sites               {SITES_M:.1f} m, azimuth {math.degrees(SITES_AZ):.2f} deg")
+for row in exclusion:
+    print("  ".join(v if isinstance(v, str) else f"{v:6.2f}" for v in row.values()))
+
+dump("map.csv", exclusion, digits=3)
 dump("reference.csv", reference, digits=4)
 dump("scenarios.csv", scenarios)
 dump("sensitivity.csv", sensitivity)

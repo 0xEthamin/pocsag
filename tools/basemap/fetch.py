@@ -10,7 +10,8 @@ import sys
 import urllib.parse
 import urllib.request
 
-# Corners in degrees, repeated in crates/web/assets/site-map.js.
+# Corners in degrees, repeated in crates/web/assets/site-map.js
+# and crates/figures/src/map.rs.
 SOUTH, WEST, NORTH, EAST = 49.075, 6.06, 49.16, 6.25
 WIDTH = 4096
 RADIUS = 6378137.0

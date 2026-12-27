@@ -1,6 +1,8 @@
-//! Scenario files in TOML.
+//! Scenarios: the studies of the report, and scenario files in TOML.
 
 #![deny(clippy::pedantic, clippy::as_conversions, clippy::indexing_slicing)]
+
+pub mod cases;
 
 use std::error::Error;
 use std::fmt;

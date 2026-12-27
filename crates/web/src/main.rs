@@ -5,7 +5,7 @@ use leptos::prelude::*;
 /// Sites shown when the page opens, as JSON for the map element.
 /// Sources: `docs/ASSUMPTIONS.md`, section "Map".
 const REFERENCE_SITES: &str = r##"[
-    {"name": "DAB+ transmitter", "lat": 49.1214, "lon": 6.12926, "color": "#d00040"},
+    {"name": "DAB+ transmitter", "lat": 49.1214, "lon": 6.1293, "color": "#d00040"},
     {"name": "POCSAG transmitter", "lat": 49.1133, "lon": 6.1862, "color": "#0060c0"}
 ]"##;
 

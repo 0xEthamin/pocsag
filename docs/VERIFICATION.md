@@ -58,20 +58,24 @@ input of slide 11, and checks the 3.2 m difference separately.
 | Check | Place |
 |---|---|
 | Case study, tolerance 0.1 dB and 1 m | `crates/physics/tests/case_study.rs` |
-| Each column of the three scenarios, of eight variants of the first and of the distance curves, against the oracle | `crates/scenarios/tests/reference.rs` |
+| Each column of the three scenarios, of nine variants of the first and of the distance curves, against the oracle | `crates/scenarios/tests/reference.rs` |
 | Distances of the numerical solver against the closed forms of `MODEL.md`, at three powers | `crates/physics/src/protection.rs` |
+| Exported tables of the tool, as written on disk, against the tables of the oracle, cell by cell. The two validity tables have no counterpart | `crates/export/tests/oracle.rs` |
+| Distance and azimuth between the two sites against the Vincenty formula, within 1 m and 0.05 degrees | `crates/physics/src/geo.rs` |
 | Exclusion area of the map against the contours of the line of sites, 40 401 cells | `crates/physics/src/grid.rs` |
 | Loss, mask and margins monotonic over sweeps of distance and offset | next to the code |
 
-The oracle writes values rounded to two decimals (four in `reference.csv`). The
+The oracle writes values rounded to two decimals (four in
+`reference.csv`, three in `map.csv`, whose tolerance is given below). The
 tests require the tool to match them within 0.01 (0.0001), so both programs
 agree beyond the tolerance of the case study. A column without counterpart in
 the tool fails the test. Four rows of `reference.csv` are context for the report
 and are not compared: the two block edges, the ERP and the thermal noise.
 
-The oracle has no map and no antenna pattern table. The pattern test compares
-the code with the 36 values of `ASSUMPTIONS.md`. Between two azimuths the tool
-interpolates linearly in dB.
+The oracle integrates the exclusion areas of the map over azimuth and distance,
+with its own copy of the antenna pattern. The tool adds up square cells of 25 m.
+The place of the grid moves the second decimal of an area, so the tool gives one
+decimal. Both agree within this rounding plus 0.1 %.
 
 Line coverage of `physics` and `scenarios` is 100 %. `cargo mutants` leaves no
 surviving mutant.
