@@ -38,14 +38,47 @@ relative, so the page works at any path of a host.
 ### Hosting: Docker
 
 `Dockerfile` builds the page and serves it with
-[static-web-server](https://static-web-server.net), without root, on port 8080.
+[static-web-server](https://static-web-server.net), without root, on port 80.
 The final image holds one static binary and the page: no shell and no system
-package to patch. The reverse proxy of the host handles TLS. The same image
-runs on a laptop for an offline demonstration.
+package to patch. The container speaks plain HTTP: the reverse proxy of the host
+handles TLS. The same image runs on a laptop for an offline demonstration.
+
+User 65532 can open port 80 because Docker sets
+`net.ipv4.ip_unprivileged_port_start` to 0 in the network of a container. The
+server needs no capability. It does not start on the network of the host, where
+the value is usually 1024. `compose.yaml` shows the intended restrictions. CI
+builds the image for x86-64 only, the platform of the server.
 
 The binary does not list its crates, so an image scanner cannot see their
 flaws. Scan the `Cargo.lock` of the static-web-server release instead.
-Rebuild with `docker build --pull` to get the latest 2.x release.
+The `Dockerfile` pins both base images by digest, so an update of
+static-web-server is a change of its version and digest.
+
+### Publication: GitHub Container Registry and releases
+
+The workflow `ci.yml` builds the image once and passes it from job to job as a
+file, so the published image is the tested one.
+
+| Job | Runs on | Right to write |
+|---|---|---|
+| `lint`, `test`, `deny`, `image` | `main`, tags `v*`, pull requests | none |
+| `publish` | `main` and tags `v*`, after the four jobs above | packages, attestations |
+| `bundle` | tags `v*` | none |
+| `release` | tags `v*` | contents |
+
+- `publish` and `release` hold a token that can write. They check out no code
+  and run no build.
+- `publish` pushes the tags `sha-<commit>` and `main`, or for a tag `v*`
+  `sha-<commit>`, `<version>` and `latest`. The tag must match the version in
+  `Cargo.toml`, without a pre-release suffix. A tag builds its own image, and `sha-<commit>` moves to it.
+- `tools/release/smoke.sh` tests the image with the restrictions of
+  `compose.yaml`. `tools/release/bundle.sh` assembles the archive of the
+  release, and takes its page out of the image. Both also run on a laptop.
+- GitHub signs the provenance of the image and an SBOM. The SBOM lists the
+  crates of `Cargo.lock`. It covers neither static-web-server, identified by its
+  version and digest in the `Dockerfile`, nor Leaflet.
+- Actions are pinned by commit. No job uses a build cache, because a cache could
+  carry a file from another run into a release.
 
 ### Plots: SVG written in Rust
 
@@ -161,4 +194,5 @@ Cargo also prints warnings about manifests, which `-D warnings` does not turn
 into errors. They count as defects.
 
 CI runs every gate but `cargo mutants`. It builds the page through the Docker
-image and checks that the image serves it.
+image and checks that the image serves it. It also runs `zizmor` on the workflow
+and `shellcheck` on the release scripts.

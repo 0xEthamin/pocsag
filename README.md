@@ -18,7 +18,7 @@ With Docker, then open <http://localhost:8080>:
 
 ```sh
 docker build -t pocsag .
-docker run --rm -p 8080:8080 pocsag
+docker run --rm -p 8080:80 pocsag
 ```
 
 For development, with [Trunk](https://trunkrs.dev):
@@ -36,6 +36,46 @@ cargo run -p export -- REPORT_DIR
 
 Rust and its targets install from `rust-toolchain.toml`. The tests also need
 `python3`.
+
+## Deploy
+
+CI publishes the image for x86-64 Linux as `ghcr.io/0xethamin/pocsag`:
+
+| Tag | Content |
+|---|---|
+| `latest`, `0.1.0` | A release |
+| `main` | Last commit of `main` that passed every check |
+| `sha-1a2b3c4` | One commit |
+
+[`compose.yaml`](https://github.com/0xEthamin/pocsag/blob/main/compose.yaml) is
+a minimal example: read-only container, no capability, restart after a failure.
+
+```sh
+docker compose up -d
+```
+
+The container speaks plain HTTP on its port 80 and does no redirection. A
+reverse proxy such as Traefik sits in front of it and handles TLS. A proxy that
+runs in a container shares a network with this one and reaches port 80 directly,
+so the `ports` entry can go.
+
+The server runs as user 65532, without root. Linux lets it open port 80 only if
+`net.ipv4.ip_unprivileged_port_start` is 80 or less inside the container. Docker
+sets it to 0 by default and `compose.yaml` states it. The container stops with
+`Permission denied` when the value is 1024, the usual case with
+`--network host`.
+
+## Releases
+
+A tag `v*` creates a [GitHub release](https://github.com/0xEthamin/pocsag/releases)
+with `pocsag-VERSION.zip`, the complete software deliverable: the built page, the
+Docker image for offline use, the documentation, the code documentation, the
+coverage report, the scenarios and the source code. Its `INDEX.md` describes
+each part. To check that this repository built an image:
+
+```sh
+gh attestation verify oci://ghcr.io/0xethamin/pocsag:latest --repo 0xEthamin/pocsag
+```
 
 ## Documentation
 

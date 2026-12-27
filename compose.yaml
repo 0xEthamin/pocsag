@@ -1,0 +1,17 @@
+# Runs the published image. The container serves plain HTTP on its port 80: TLS
+# belongs to the reverse proxy in front of it.
+services:
+  pocsag:
+    image: ghcr.io/0xethamin/pocsag:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Lets the user 65532 open port 80. Docker sets this value by default,
+    # except on the network of the host, where the container does not start.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    ports:
+      - "127.0.0.1:8080:80"
